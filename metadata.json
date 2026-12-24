@@ -1,0 +1,6 @@
+{
+  "name": "HexaFlora — Hexagonal Matching Deck Studio",
+  "description": "Design, inspect, and print a 57-card hexagonal Dobble-inspired botanical matching deck with 6 symbols per card, 31 hand-drawn plant illustrations, game rules, and print-ready PDF sheets.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
