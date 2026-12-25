@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mirrorHexEdgesForBack } from './deckMath';
 import {
+  CARD_SIZE_OPTIONS_MM,
   DEFAULT_PRINT_CONFIG,
   PAPER_SPECS,
   buildPrintingInstructions,
   buildSheetPlan,
   buildTokenSheetLayout,
   computeSheetSlotPositions,
+  mapFrontPointToBack,
 } from './printLayout';
 import {
   ADDITIONAL_GAME_MODES,
@@ -23,9 +26,10 @@ import {
 import { ALL_GAME_DIAGRAM_IDS, DIAGRAM_HEIGHT, DIAGRAM_WIDTH, GAME_DIAGRAMS } from './gameDiagrams';
 
 test('all spaced and honeycomb hex slots stay strictly within sheet margins', () => {
+  assert.deepEqual([...CARD_SIZE_OPTIONS_MM], [60, 70, 85]);
   for (const paper of Object.values(PAPER_SPECS)) {
     for (const mode of ['spaced', 'honeycomb'] as const) {
-      for (const diameter of [56, 62, 72]) {
+      for (const diameter of CARD_SIZE_OPTIONS_MM) {
         const margin = 11;
         const slots = computeSheetSlotPositions(paper, diameter, mode, margin);
         assert.ok(slots.length >= 4, `Expected >=4 cards on ${paper.id} ${mode} ${diameter}mm`);
@@ -48,34 +52,85 @@ test('honeycomb layout packs at least as many cards per A4 page as spaced layout
   assert.ok(honeycomb.length >= spaced.length);
 });
 
-test('buildSheetPlan builds manual compact plan with separate print guide, keepable cover, cards, back, tokens, and rules', () => {
+test('buildSheetPlan builds manual plan with print guide, cover, fronts, 1-to-1 mirrored foliage backs, tokens, and 6-page rules', () => {
   const plan = buildSheetPlan(57, DEFAULT_PRINT_CONFIG);
   assert.equal(plan.cardsPerPage, plan.slotsPerPage.length);
   assert.equal(plan.cardPages, Math.ceil(57 / plan.cardsPerPage));
   assert.equal(plan.guidePages, 1);
   assert.equal(plan.coverPages, 1);
-  assert.equal(plan.backPages, 1);
+  assert.equal(plan.backPages, plan.cardPages);
   assert.equal(plan.tokenPages, 2);
   assert.equal(plan.rulesPages, RULEBOOK_PAGE_COUNT);
-  assert.equal(plan.totalPages, 1 + 1 + plan.cardPages + 1 + 2 + RULEBOOK_PAGE_COUNT);
+  assert.equal(plan.totalPages, 1 + 1 + plan.cardPages * 2 + 2 + RULEBOOK_PAGE_COUNT);
   assert.equal(plan.pages[0]?.kind, 'print-guide');
   assert.equal(plan.pages[1]?.kind, 'cover');
   assert.equal(plan.pages[2]?.kind, 'card-front');
-  assert.equal(plan.pages[plan.cardPages + 2]?.kind, 'card-back');
+  const firstBack = plan.pages[plan.cardPages + 2];
+  assert.ok(firstBack && firstBack.kind === 'card-back');
+  assert.equal(firstBack.sheetIndex, 0);
+  assert.equal(firstBack.cardStartIndex, 0);
+
+  assert.equal(DEFAULT_PRINT_CONFIG.cardDiameterMm, 70);
+  assert.equal(DEFAULT_PRINT_CONFIG.plantLanguage, 'en');
+  assert.equal(DEFAULT_PRINT_CONFIG.interleaveBacksForDuplex, false);
+  assert.equal(DEFAULT_PRINT_CONFIG.backFlipMode, 'short-edge');
 
   const guide = buildPrintingInstructions(plan, DEFAULT_PRINT_CONFIG, 57);
-  assert.match(guide.heading, /Manual Double-Sided/i);
+  assert.match(guide.heading, /Manual Same-Position Reload/i);
   const fullText = guide.steps.map((s) => `${s.lead} ${s.body}`).join(' ');
-  assert.match(fullText, new RegExp(`exactly ${plan.cardPages} times`));
+  assert.match(fullText, /Flipped Foliage Backs/i);
+  assert.match(fullText, /exact same position/i);
   assert.match(fullText, /Tokens Back/i);
   assert.ok(guide.cuttingAndTokensNotes.length >= 4);
   const notesText = guide.cuttingAndTokensNotes.map((n) => `${n.lead} ${n.body}`).join(' ');
   assert.match(notesText, /1-Sheet Test/i);
-  assert.match(notesText, /rotate the stack 180/i);
+  assert.match(notesText, /Manual Upright/i);
+});
+
+test('mapFrontPointToBack short-edge (180° flip) preserves X, reflects Y within margins, and aligns every card wedge behind its flower', () => {
+  const paper = PAPER_SPECS.a4;
+  const frontPoint = { cx: 42, cy: 38 };
+  const shortMapped = mapFrontPointToBack(frontPoint.cx, frontPoint.cy, paper, 'short-edge');
+  assert.equal(shortMapped.cx, 42);
+  assert.equal(shortMapped.cy, paper.heightMm - 38);
+  assert.equal(shortMapped.rotate180, true);
+
+  const longMapped = mapFrontPointToBack(frontPoint.cx, frontPoint.cy, paper, 'long-edge');
+  assert.equal(longMapped.cx, paper.widthMm - 42);
+  assert.equal(longMapped.cy, 38);
+  assert.equal(longMapped.rotate180, false);
+
+  // Verify wedge-for-wedge top-to-bottom physical correspondence:
+  // On a flat-top hex, flipping top-to-bottom maps front edge i -> back edge (9 - i) % 6:
+  // Top(0)<->Bottom(3), Top-Right(1)<->Bottom-Right(2), Bottom-Left(4)<->Top-Left(5).
+  const frontEdges = [10, 11, 12, 13, 14, 15];
+  const longBackEdges = mirrorHexEdgesForBack(frontEdges);
+  // Rotating longBackEdges by 180° (+3 steps) puts old edge i at position (i + 3) % 6
+  const shortBackEdges = Array.from({ length: 6 }, (_, pos) => longBackEdges[(pos + 3) % 6]);
+  const expectedTopBottomFlip = [13, 12, 11, 10, 15, 14];
+  assert.deepEqual(shortBackEdges, expectedTopBottomFlip);
+
+  // All 88 token backs stay strictly inside margins under short-edge flip on both A4 and US Letter
+  for (const p of Object.values(PAPER_SPECS)) {
+    const margin = 11;
+    const layout = buildTokenSheetLayout(p, margin);
+    for (const t of layout.tokens) {
+      const b = mapFrontPointToBack(t.cx, t.cy, p, 'short-edge');
+      const halfH = (Math.sqrt(3) * t.radius) / 2;
+      assert.ok(b.cx - t.radius >= margin - 0.1, `${p.id} short-edge token ${t.id} left overflow`);
+      assert.ok(b.cx + t.radius <= p.widthMm - margin + 0.1, `${p.id} short-edge token ${t.id} right overflow`);
+      assert.ok(b.cy - halfH >= margin - 0.1, `${p.id} short-edge token ${t.id} top overflow`);
+      assert.ok(b.cy + halfH <= p.heightMm - margin + 0.1, `${p.id} short-edge token ${t.id} bottom overflow`);
+    }
+  }
 });
 
 test('buildSheetPlan auto-duplex mode separates guide and cover with bordered cover-back and aligns all fronts on odd pages', () => {
-  const duplexConfig = { ...DEFAULT_PRINT_CONFIG, interleaveBacksForDuplex: true };
+  const duplexConfig = {
+    ...DEFAULT_PRINT_CONFIG,
+    interleaveBacksForDuplex: true,
+    backFlipMode: 'long-edge' as const,
+  };
   const plan = buildSheetPlan(57, duplexConfig);
 
   assert.equal(plan.guidePages, 2); // Print Guide (p.1) + plain blank back (p.2)
@@ -96,7 +151,8 @@ test('buildSheetPlan auto-duplex mode separates guide and cover with bordered co
       const next = plan.pages[i + 1];
       assert.ok(next && next.kind === 'card-back', 'Card front must be followed directly by card-back');
       assert.equal(next.sheetIndex, p.sheetIndex);
-      assert.equal(next.slotCount, p.cardCount);
+      assert.equal(next.cardStartIndex, p.cardStartIndex);
+      assert.equal(next.cardCount, p.cardCount);
     }
     if (p.kind === 'tokens-front') {
       assert.equal(p.pageNumber % 2, 1, 'Tokens front must be on an odd page');
@@ -115,16 +171,29 @@ test('buildSheetPlan auto-duplex mode separates guide and cover with bordered co
   assert.ok(guide.cuttingAndTokensNotes.length >= 3);
 });
 
-test('rulesData includes all 6 additional modes (Games 03–08) with estimated times', () => {
-  assert.equal(RULEBOOK_PAGE_COUNT, 4);
-  assert.equal(ADDITIONAL_GAME_MODES.length, 6);
+test('rulesData includes all 10 additional modes (Games 03–12) with foliage variants and 4 botanical modes', () => {
+  assert.equal(RULEBOOK_PAGE_COUNT, 6);
+  assert.equal(ADDITIONAL_GAME_MODES.length, 10);
+  assert.equal(ALL_GAME_CATALOG.length, 12);
   assert.deepEqual(
     ADDITIONAL_GAME_MODES.map((m) => m.number),
-    ['03', '04', '05', '06', '07', '08'],
+    ['03', '04', '05', '06', '07', '08', '09', '10', '11', '12'],
   );
+  const botanicalModes = ADDITIONAL_GAME_MODES.filter((m) => m.edition === 'botanical');
+  assert.equal(botanicalModes.length, 4);
+  const classicModes = ADDITIONAL_GAME_MODES.filter((m) => m.edition === 'classic');
+  assert.equal(classicModes.length, 6);
+  for (const mode of classicModes) {
+    assert.ok(
+      mode.notes.some((n) => /Botanical Foliage Variant/i.test(n.lead)),
+      `Classic mode ${mode.title} should include a Botanical Foliage Variant note`,
+    );
+  }
   const titles = ADDITIONAL_GAME_MODES.map((m) => m.title);
-  assert.ok(titles.includes('Autumn Containment'));
-  assert.ok(titles.includes('Silent Pollination'));
+  assert.ok(titles.includes('Herbarium Match'));
+  assert.ok(titles.includes('Canopy & Understory'));
+  assert.ok(titles.includes('Field Botanist’s Sprint'));
+  assert.ok(titles.includes('Seasonal Harvest'));
   for (const mode of ADDITIONAL_GAME_MODES) {
     assert.ok(mode.estimatedTime.includes('min'), `Mode ${mode.title} should include estimated play time`);
     assert.ok(mode.steps.length >= 4, `Mode ${mode.title} should have at least 4 steps`);
@@ -176,8 +245,8 @@ test('buildTokenSheetLayout fits all 88 tokens inside margins without overlap on
   }
 });
 
-test('all 8 game geometry diagrams stay strictly within viewBox bounds with expected mechanics', () => {
-  assert.equal(ALL_GAME_DIAGRAM_IDS.length, 8);
+test('all 12 game geometry diagrams stay strictly within viewBox bounds with expected mechanics', () => {
+  assert.equal(ALL_GAME_DIAGRAM_IDS.length, 12);
   for (const id of ALL_GAME_DIAGRAM_IDS) {
     const spec = GAME_DIAGRAMS[id];
     assert.ok(spec, `Missing diagram for Game ${id}`);
@@ -268,17 +337,22 @@ test('all rulebook, diagram, and printing instruction copy is strictly WinAnsi-s
     });
   }
 
-  for (const duplex of [false, true]) {
-    const cfg = { ...DEFAULT_PRINT_CONFIG, interleaveBacksForDuplex: duplex };
+  const modeConfigs = [
+    { ...DEFAULT_PRINT_CONFIG, interleaveBacksForDuplex: false, backFlipMode: 'short-edge' as const },
+    { ...DEFAULT_PRINT_CONFIG, interleaveBacksForDuplex: false, backFlipMode: 'long-edge' as const },
+    { ...DEFAULT_PRINT_CONFIG, interleaveBacksForDuplex: true, backFlipMode: 'long-edge' as const },
+  ];
+  for (const cfg of modeConfigs) {
+    const label = `duplex=${cfg.interleaveBacksForDuplex},flip=${cfg.backFlipMode}`;
     const plan = buildSheetPlan(57, cfg);
     const guide = buildPrintingInstructions(plan, cfg, 57);
-    assertWinAnsiSafe(`guide duplex=${duplex} heading`, guide.heading);
-    assertWinAnsiSafe(`guide duplex=${duplex} modeBadge`, guide.modeBadge);
-    assertWinAnsiSafe(`guide duplex=${duplex} sheetSummary`, guide.sheetSummary);
-    assertWinAnsiSafe(`guide duplex=${duplex} quickSettings`, guide.quickSettings);
-    guide.steps.forEach((s, i) => assertWinAnsiSafe(`guide duplex=${duplex} step ${i}`, `${s.lead} ${s.body}`));
+    assertWinAnsiSafe(`guide ${label} heading`, guide.heading);
+    assertWinAnsiSafe(`guide ${label} modeBadge`, guide.modeBadge);
+    assertWinAnsiSafe(`guide ${label} sheetSummary`, guide.sheetSummary);
+    assertWinAnsiSafe(`guide ${label} quickSettings`, guide.quickSettings);
+    guide.steps.forEach((s, i) => assertWinAnsiSafe(`guide ${label} step ${i}`, `${s.lead} ${s.body}`));
     guide.cuttingAndTokensNotes.forEach((n, i) =>
-      assertWinAnsiSafe(`guide duplex=${duplex} note ${i}`, `${n.lead} ${n.body}`),
+      assertWinAnsiSafe(`guide ${label} note ${i}`, `${n.lead} ${n.body}`),
     );
   }
 });

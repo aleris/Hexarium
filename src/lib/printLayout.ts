@@ -1,8 +1,17 @@
 import type { DeckVariantId } from './deckMath';
+import type { PlantNameLanguage } from '../themes/types';
 import { RULEBOOK_PAGE_COUNT } from './rulesData';
 
 export type PaperSizeId = 'a4' | 'letter';
 export type PrintLayoutMode = 'spaced' | 'honeycomb';
+export const CARD_SIZE_OPTIONS_MM = [60, 70, 85] as const;
+/**
+ * How back sheets register to printed front sheets:
+ * - 'short-edge': Non-duplex printers where reloading a printed sheet in the exact same position
+ *   prints upside-down on the lower/back side (x preserved, y = paperH - y, artwork rotated 180°).
+ * - 'long-edge': Standard left-to-right flip (x = paperW - x, y preserved, upright artwork).
+ */
+export type BackFlipMode = 'short-edge' | 'long-edge';
 
 export interface PaperSpec {
   id: PaperSizeId;
@@ -22,6 +31,8 @@ export interface PrintConfig {
   cardDiameterMm: number;
   layoutMode: PrintLayoutMode;
   deckVariant: DeckVariantId;
+  /** Language used for the common plant names on cards, previews, and PDFs. */
+  plantLanguage: PlantNameLanguage;
   showWedgeDividers: boolean;
   showCutMarks: boolean;
   /** Separate Page 1 with printing, cutting & token assembly instructions (throwaway reference page). */
@@ -31,6 +42,8 @@ export interface PrintConfig {
   includeCardBacks: boolean;
   /** When true, inserts mirrored back pages directly after each front card/token sheet for auto-duplex printers. */
   interleaveBacksForDuplex: boolean;
+  /** Controls whether back sheets are pre-flipped 180° along the short edge (same-position reload) or mirrored left-to-right along the long edge. */
+  backFlipMode: BackFlipMode;
   includeTokensSheet: boolean;
   includeTokenBacks: boolean;
   includeRulesPage: boolean;
@@ -38,15 +51,17 @@ export interface PrintConfig {
 
 export const DEFAULT_PRINT_CONFIG: PrintConfig = {
   paperSize: 'a4',
-  cardDiameterMm: 60,
+  cardDiameterMm: 70,
   layoutMode: 'spaced',
   deckVariant: 'extended-57',
+  plantLanguage: 'en',
   showWedgeDividers: true,
   showCutMarks: true,
   includePrintGuide: true,
   includeCoverPage: true,
   includeCardBacks: true,
   interleaveBacksForDuplex: false,
+  backFlipMode: 'short-edge',
   includeTokensSheet: true,
   includeTokenBacks: true,
   includeRulesPage: true,
@@ -59,6 +74,38 @@ export interface HexPlacementMm {
   cy: number;
   /** Circumradius R = diameter / 2 in mm. */
   radius: number;
+}
+
+export interface BackSlotTransform {
+  cx: number;
+  cy: number;
+  rotate180: boolean;
+}
+
+/**
+ * Maps a front-sheet center point (cx, cy) to its exact physical back-sheet coordinate and rotation.
+ * - 'short-edge': top-to-bottom flip for non-duplex printers that print flipped on the underside
+ *   when sheets are reloaded in the exact same position -> (cx, paper.heightMm - cy), rotated 180°.
+ * - 'long-edge': standard left-to-right flip -> (paper.widthMm - cx, cy), upright (0°).
+ */
+export function mapFrontPointToBack(
+  cx: number,
+  cy: number,
+  paper: PaperSpec,
+  backFlipMode: BackFlipMode,
+): BackSlotTransform {
+  if (backFlipMode === 'short-edge') {
+    return {
+      cx,
+      cy: paper.heightMm - cy,
+      rotate180: true,
+    };
+  }
+  return {
+    cx: paper.widthMm - cx,
+    cy,
+    rotate180: false,
+  };
 }
 
 export type TokenEmblem = 'clover' | 'sun' | 'diamond' | 'acorn' | 'none';
@@ -108,13 +155,14 @@ export type PdfPageDescriptor =
   | {
       kind: 'card-back';
       pageNumber: number;
-      /** 0-based front sheet index when interleaved, or null for the single reusable master back sheet. */
-      sheetIndex: number | null;
-      slotCount: number;
+      /** 0-based front sheet index matched 1-to-1 with its corresponding card-front sheet. */
+      sheetIndex: number;
+      cardStartIndex: number;
+      cardCount: number;
     }
   | { kind: 'tokens-front'; pageNumber: number }
   | { kind: 'tokens-back'; pageNumber: number }
-  | { kind: 'rules'; pageNumber: number; rulePage: 1 | 2 | 3 | 4 };
+  | { kind: 'rules'; pageNumber: number; rulePage: 1 | 2 | 3 | 4 | 5 | 6 };
 
 export interface PrintingInstructionStep {
   lead: string;
@@ -529,7 +577,7 @@ export function buildSheetPlan(totalCards: number, config: PrintConfig): SheetPl
       const cardCount = Math.min(cardsPerPage, totalCards - cardStartIndex);
       pushPage({ kind: 'card-front', sheetIndex: sheetIdx, cardStartIndex, cardCount });
       if (config.includeCardBacks) {
-        pushPage({ kind: 'card-back', sheetIndex: sheetIdx, slotCount: cardCount });
+        pushPage({ kind: 'card-back', sheetIndex: sheetIdx, cardStartIndex, cardCount });
         backPages += 1;
       }
     }
@@ -540,8 +588,12 @@ export function buildSheetPlan(totalCards: number, config: PrintConfig): SheetPl
       pushPage({ kind: 'card-front', sheetIndex: sheetIdx, cardStartIndex, cardCount });
     }
     if (config.includeCardBacks) {
-      pushPage({ kind: 'card-back', sheetIndex: null, slotCount: cardsPerPage });
-      backPages += 1;
+      for (let sheetIdx = 0; sheetIdx < cardPages; sheetIdx++) {
+        const cardStartIndex = sheetIdx * cardsPerPage;
+        const cardCount = Math.min(cardsPerPage, totalCards - cardStartIndex);
+        pushPage({ kind: 'card-back', sheetIndex: sheetIdx, cardStartIndex, cardCount });
+        backPages += 1;
+      }
     }
   }
 
@@ -564,7 +616,7 @@ export function buildSheetPlan(totalCards: number, config: PrintConfig): SheetPl
       pushPage({ kind: 'duplex-blank', variant: 'plain' });
     }
     for (let r = 1; r <= RULEBOOK_PAGE_COUNT; r++) {
-      pushPage({ kind: 'rules', rulePage: r as 1 | 2 | 3 | 4 });
+      pushPage({ kind: 'rules', rulePage: r as 1 | 2 | 3 | 4 | 5 | 6 });
       rulesPages += 1;
     }
   }
@@ -622,7 +674,7 @@ export function buildPrintingInstructions(
   const cuttingAndTokensNotes: PrintingInstructionStep[] = [
     {
       lead: 'Paper Stock & Scale:',
-      body: 'Always print at 100% / Actual Size (never "Fit to Page") so every hexagon measures an exact true-scale width. For playable card and token sheets, print on thick, cardboard-like sheets (250–300 gsm heavy matte cardstock / thin carton paper) if available so tiles feel sturdy and opaque—otherwise print on regular paper and glue onto thin cardboard or use sleeves. Use standard 90–120 gsm paper for the keepable cover and 4-page rulebook.',
+      body: `Always print at 100% / Actual Size (never "Fit to Page") so every hexagon measures an exact true-scale width. For playable card and token sheets, print on thick, cardboard-like sheets (250–300 gsm heavy matte cardstock / thin carton paper) if available so tiles feel sturdy and opaque—otherwise print on regular paper and glue onto thin cardboard or use sleeves. Use standard 90–120 gsm paper for the keepable cover and ${RULEBOOK_PAGE_COUNT}-page rulebook.`,
     },
     {
       lead: 'Cutting Geometry:',
@@ -686,6 +738,10 @@ export function buildPrintingInstructions(
   }
 
   // Manual Single-Sided / Compact Mode
+  const isShortEdgeFlip = config.backFlipMode === 'short-edge';
+  const manualQuickSettings = isShortEdgeFlip
+    ? 'Scale: 100% / Actual Size (no "Fit to Page")  ·  Backs: Pre-Flipped 180° (Same-Position Reload)  ·  Cards & Tokens: Thick Cardstock (250–300 gsm)'
+    : quickSettings;
   const steps: PrintingInstructionStep[] = [];
 
   if (coverPageNum) {
@@ -696,26 +752,29 @@ export function buildPrintingInstructions(
   }
 
   steps.push({
-    lead: `Print Card Fronts (${formatPageRange(cardFrontPages)}):`,
+    lead: `Print Bloom Card Fronts (${formatPageRange(cardFrontPages)}):`,
     body: `Print ${formatPageRange(cardFrontPages)} (${plan.cardPages} ${
       plan.cardPages === 1 ? 'sheet' : 'sheets'
     }) single-sided at 100% / Actual Size (disable "Fit to Page") on thick cardboard-like sheets (250–300 gsm heavy matte cardstock, if available).`,
   });
 
   if (cardBackPages.length > 0) {
-    const backPage = cardBackPages[0];
     steps.push({
-      lead: `Reload & Print Card Backs (Page ${backPage} × ${plan.cardPages}):`,
-      body: `Reload those ${plan.cardPages} printed sheets back into your printer tray (whether to flip or feed as-is depends on your printer—see the 1-Sheet Reload Test below) and print Page ${backPage} exactly ${plan.cardPages} ${
-        plan.cardPages === 1 ? 'time' : 'times'
-      } (1 copy per front sheet). The backs are horizontally mirrored so the top of the front must stay at the top.`,
+      lead: isShortEdgeFlip
+        ? `Reload Same-Position & Print Flipped Foliage Backs (${formatPageRange(cardBackPages)}):`
+        : `Reload & Print Matching Foliage Card Backs (${formatPageRange(cardBackPages)}):`,
+      body: isShortEdgeFlip
+        ? `All foliage back pages are pre-flipped 180° for non-duplex printers that print upside-down on the lower side when reloaded straight back in. Place your printed Bloom front sheets back into the tray in the exact same position without rotating them (Sheet 1 first) and print ${formatPageRange(cardBackPages)} once each so Back Sheet 1 aligns behind Front Sheet 1, Back Sheet 2 behind Front Sheet 2, and so on.`
+        : `Each card has its own mirrored foliage back aligned to its flowers. Reload those ${plan.cardPages} printed Bloom front sheets in the same sheet order (Sheet 1 first—verify face/top direction with the 1-Sheet Reload Test below) and print ${formatPageRange(cardBackPages)} once each so Back Sheet 1 prints onto Front Sheet 1, Back Sheet 2 onto Front Sheet 2, and so on.`,
     });
   }
 
   if (tokenFrontPage && tokenBackPage) {
     steps.push({
       lead: `Print Double-Sided Game Tokens (Pages ${tokenFrontPage} & ${tokenBackPage}):`,
-      body: `Print Page ${tokenFrontPage} (Tokens Front) on thick cardboard-like cardstock (if available), reload that sheet using the same orientation verified in the 1-Sheet Reload Test, and print Page ${tokenBackPage} (Tokens Back) 1 time so every token displays identical artwork on both sides.`,
+      body: isShortEdgeFlip
+        ? `Print Page ${tokenFrontPage} (Tokens Front) on thick cardboard-like cardstock (if available), place the sheet straight back into the tray in the exact same position without rotating, and print Page ${tokenBackPage} (Tokens Back, pre-flipped 180°) 1 time so all 88 tokens align identically on both sides.`
+        : `Print Page ${tokenFrontPage} (Tokens Front) on thick cardboard-like cardstock (if available), reload that sheet using the same orientation verified in the 1-Sheet Reload Test, and print Page ${tokenBackPage} (Tokens Back) 1 time so every token displays identical artwork on both sides.`,
     });
   } else if (tokenFrontPage) {
     steps.push({
@@ -725,9 +784,10 @@ export function buildPrintingInstructions(
   }
 
   if (rulePageNumbers.length > 0) {
+    const duplexRuleSheets = Math.ceil(rulePageNumbers.length / 2);
     steps.push({
       lead: `Print Rulebook (${formatPageRange(rulePageNumbers)}):`,
-      body: `Print ${formatPageRange(rulePageNumbers)} on regular office paper (double-sided on 2 sheets, or single-sided).`,
+      body: `Print ${formatPageRange(rulePageNumbers)} on regular office paper (double-sided on ${duplexRuleSheets} sheets, or single-sided).`,
     });
   }
 
@@ -736,20 +796,28 @@ export function buildPrintingInstructions(
       ? [
           {
             lead: 'Manual Reload Orientation (1-Sheet Test):',
-            body: `Paper paths vary by printer (bottom tray vs. rear feeder, face-up vs. face-down). Before using card stock, test on 1 plain sheet: print Page ${
-              cardFrontPages[0] ?? 3
-            }, reload the sheet directly as it came out, and print Page ${
-              cardBackPages[0] ?? tokenBackPage ?? 7
-            }. Hold it up to a light and compare the top headers: (a) Aligned on opposite sides with both headers at the top — reload your real stack the exact same way; (b) Printed on the same side with both headers at the top — turn the stack over left-to-right (flip along the long edge); (c) On the blank back, but headers are on opposite ends (upside-down) — keep the same face up/down and rotate the stack 180° in the tray; (d) Same side AND upside-down — flip the stack top-to-bottom (along the short edge).`,
+            body: isShortEdgeFlip
+              ? `This PDF is pre-flipped 180° for non-duplex printers that print upside-down on the underside when reloaded in the exact same position. Test once on plain paper: print Page ${
+                  cardFrontPages[0] ?? 3
+                }, put it straight back into the tray in the exact same position, and print Page ${
+                  cardBackPages[0] ?? tokenBackPage ?? 7
+                }. Hold it up to a light: (a) Cards and flowers align directly behind their matching leaves — reload your real stack the exact same way; (b) Printed on the same side instead of the blank back — flip the stack over left-to-right before reloading; (c) Printed on the blank back, but cards are upside-down/mismatched top-to-bottom — switch Print Mode to "Manual Upright" in Print Sheets (or rotate the stack 180° in the tray).`
+              : `Paper paths vary by printer (bottom tray vs. rear feeder, face-up vs. face-down). Before using card stock, test on 1 plain sheet: print Page ${
+                  cardFrontPages[0] ?? 3
+                }, reload the sheet directly as it came out, and print Page ${
+                  cardBackPages[0] ?? tokenBackPage ?? 7
+                }. Hold it up to a light and compare the top headers: (a) Aligned on opposite sides with both headers at the top — reload your real stack the exact same way; (b) Printed on the same side with both headers at the top — turn the stack over left-to-right (flip along the long edge); (c) On the blank back, but upside-down on the lower side — switch Print Mode to "Manual Flip" (default) or rotate the stack 180° in the tray; (d) Same side AND upside-down — flip the stack top-to-bottom (along the short edge).`,
           },
           ...cuttingAndTokensNotes,
         ]
       : cuttingAndTokensNotes;
 
   return {
-    heading: 'Printing & Assembly Guide — Manual Double-Sided Edition',
-    modeBadge: 'Single-Sided / Manual Feed',
-    quickSettings,
+    heading: isShortEdgeFlip
+      ? 'Printing & Assembly Guide — Manual Same-Position Reload'
+      : 'Printing & Assembly Guide — Manual Double-Sided Edition',
+    modeBadge: isShortEdgeFlip ? 'Manual · Flipped Backs (180°)' : 'Single-Sided / Manual Feed',
+    quickSettings: manualQuickSettings,
     steps,
     cuttingAndTokensNotes: manualNotes,
     sheetSummary,

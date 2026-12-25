@@ -120,16 +120,16 @@ export function CoverSheetPreview({ plan, config, deckCount }: CoverSheetPreview
           <div className="h-full border border-[#173B2B]/35 px-[5%] py-[3.8%] flex flex-col justify-between">
             {/* Top Game Title Lockup */}
             <header className="text-center space-y-1">
-              <p className="font-mono text-[6.2px] sm:text-[7px] tracking-[0.22em] text-stone-500">
-                {deckCount} HEXAGONAL CARDS · 8 GAME MODES
+              <p className="font-mono text-[6px] sm:text-[6.8px] tracking-[0.22em] text-stone-500">
+                {deckCount} DOUBLE-SIDED HEX CARDS · 12 GAME MODES
               </p>
-              <h2 className="font-serif text-[28px] sm:text-[34px] leading-none font-bold tracking-[0.14em] text-[#173B2B] pt-0.5">
+              <h2 className="font-serif text-[26px] sm:text-[32px] leading-none font-bold tracking-[0.14em] text-[#173B2B] pt-0.5">
                 HEXARIUM
               </h2>
-              <p className="text-[7.5px] sm:text-[8.6px] text-stone-600 tracking-wide">
+              <p className="text-[7.2px] sm:text-[8.2px] text-stone-600 tracking-wide">
                 {GAME_TAGLINE}
               </p>
-              <div className="mx-auto pt-1 flex items-center justify-center gap-2 max-w-[58%]">
+              <div className="mx-auto pt-0.5 flex items-center justify-center gap-2 max-w-[58%]">
                 <span className="h-px flex-1 bg-[#C4841D]/45" />
                 <span className="h-1.5 w-1.5 rotate-45 border border-[#C4841D]/70" />
                 <span className="h-px flex-1 bg-[#C4841D]/45" />
@@ -137,32 +137,32 @@ export function CoverSheetPreview({ plan, config, deckCount }: CoverSheetPreview
             </header>
 
             {/* Centerpiece Floral Hexarium Artwork */}
-            <div className="flex-1 flex items-center justify-center py-[1.4%] min-h-0">
+            <div className="flex-1 flex items-center justify-center py-[1%] min-h-0">
               {!imgFailed ? (
                 <img
                   src={hexariumCoverArtUrl}
                   alt="Floral-themed Hexarium botanical hexagonal medallion illustration"
                   referrerPolicy="no-referrer"
                   onError={() => setImgFailed(true)}
-                  className={`max-h-full w-auto object-contain mix-blend-multiply ${
-                    isLetter ? 'max-w-[74%]' : 'max-w-[82%]'
+                  className={`max-h-full w-auto object-contain mix-blend-multiply [mask-image:radial-gradient(closest-side,black_82%,transparent_100%)] ${
+                    isLetter ? 'max-w-[66%]' : 'max-w-[74%]'
                   }`}
                 />
               ) : (
-                <div className="w-[72%] aspect-[4/3] rounded-lg border border-[#D6D1C4] bg-[#F5F1E7] flex flex-col items-center justify-center text-center p-4">
+                <div className="w-[68%] aspect-[4/3] rounded-lg border border-[#D6D1C4] bg-[#F5F1E7] flex flex-col items-center justify-center text-center p-4">
                   <span className="font-serif text-lg font-semibold text-[#173B2B]">Hexarium</span>
                   <span className="text-[9px] text-stone-500 mt-1">Botanical Floral Edition</span>
                 </div>
               )}
             </div>
 
-            {/* Bottom Keepable Game Overview, All 8 Games & Creator Attribution */}
+            {/* Bottom Keepable Game Overview, All 12 Games & Creator Attribution */}
             <section
               aria-label="Included game modes and creator"
-              className="space-y-2"
+              className="space-y-1.5"
             >
               {/* Overall Tabletop Box Specs Strip */}
-              <div className="flex items-center justify-center gap-4 text-[7px] sm:text-[7.8px] font-medium text-[#173B2B]">
+              <div className="flex items-center justify-center gap-3.5 text-[6.6px] sm:text-[7.4px] font-medium text-[#173B2B]">
                 <span className="inline-flex items-center gap-1">
                   <Users className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0" aria-hidden="true" />
                   1–6 Players
@@ -177,39 +177,43 @@ export function CoverSheetPreview({ plan, config, deckCount }: CoverSheetPreview
                 <span className="text-stone-300" aria-hidden="true">
                   ·
                 </span>
-                <span>{deckCount} Cards & 88 Tokens</span>
+                <span>{deckCount} Double-Sided Cards &amp; 88 Tokens</span>
               </div>
 
-              {/* 8-Game Catalog Panel */}
-              <div className="rounded border border-[#D6D1C4] bg-[#F5F1E7]/90 px-[3.4%] py-[2.4%]">
-                <div className="flex items-baseline justify-between border-b border-[#D6D1C4] pb-1 mb-1.5">
-                  <h3 className="font-serif text-[8.4px] sm:text-[9.2px] font-bold text-[#173B2B]">
-                    Included Game Modes
+              {/* 12-Game Catalog Panel */}
+              <div className="rounded border border-[#D6D1C4] bg-[#F5F1E7]/90 px-[3%] py-[2%]">
+                <div className="flex items-baseline justify-between border-b border-[#D6D1C4] pb-0.5 mb-1">
+                  <h3 className="font-serif text-[8px] sm:text-[8.8px] font-bold text-[#173B2B]">
+                    Included Game Modes (12)
                   </h3>
-                  <span className="font-mono text-[5.8px] sm:text-[6.4px] text-stone-500">
-                    Competitive · Solo · Cooperative
+                  <span className="font-mono text-[5.4px] sm:text-[6px] text-stone-500">
+                    01–08 Classic Bloom · 09–12 Botanical Foliage
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+                <div className="grid grid-cols-2 gap-x-3.5 gap-y-[2.5px]">
                   {ALL_GAME_CATALOG.map((game) => (
                     <div
                       key={game.number}
-                      className="flex items-center justify-between gap-1.5 text-[6.1px] sm:text-[6.8px] leading-tight border-b border-[#D6D1C4]/45 pb-0.5 last:border-b-0"
+                      className="flex items-center justify-between gap-1 text-[5.6px] sm:text-[6.2px] leading-tight border-b border-[#D6D1C4]/40 pb-[2px]"
                     >
                       <span className="truncate text-stone-900">
-                        <span className="font-mono text-[#173B2B] font-semibold mr-1">
+                        <span
+                          className={`font-mono font-semibold mr-1 ${
+                            game.edition === 'botanical' ? 'text-[#9A6312]' : 'text-[#173B2B]'
+                          }`}
+                        >
                           {game.number}
                         </span>
                         <span className="font-medium">{game.title}</span>
                       </span>
-                      <span className="inline-flex items-center gap-1.5 font-mono text-[5.6px] sm:text-[6.1px] text-stone-600 whitespace-nowrap shrink-0 tabular-nums">
+                      <span className="inline-flex items-center gap-1 font-mono text-[5.1px] sm:text-[5.7px] text-stone-600 whitespace-nowrap shrink-0 tabular-nums">
                         <span className="inline-flex items-center gap-0.5">
-                          <Users className="h-2 w-2 text-[#173B2B]" aria-hidden="true" />
+                          <Users className="h-1.5 w-1.5 text-[#173B2B]" aria-hidden="true" />
                           {game.players.replace(' Players', '')}
                         </span>
                         <span className="inline-flex items-center gap-0.5">
-                          <Clock className="h-2 w-2 text-[#173B2B]" aria-hidden="true" />
+                          <Clock className="h-1.5 w-1.5 text-[#173B2B]" aria-hidden="true" />
                           {game.estimatedTime}
                         </span>
                       </span>
@@ -219,8 +223,8 @@ export function CoverSheetPreview({ plan, config, deckCount }: CoverSheetPreview
               </div>
 
               {/* Game Creator Credit */}
-              <p className="text-center font-serif text-[7.6px] sm:text-[8.6px] text-stone-700 tracking-wide pt-0.5">
-                Created by <span className="font-semibold text-[#173B2B]">{GAME_CREATOR_NAME}</span>
+              <p className="text-center font-serif text-[7.4px] sm:text-[8.2px] text-stone-700 tracking-wide pt-0.5">
+                A game by <span className="font-semibold text-[#173B2B]">{GAME_CREATOR_NAME}</span>
               </p>
             </section>
           </div>

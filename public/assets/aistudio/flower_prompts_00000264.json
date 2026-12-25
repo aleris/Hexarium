@@ -1,0 +1,258 @@
+{
+  "metadata": {
+    "aspect_ratio": "16:9",
+    "background": "transparent",
+    "layout": "Horizontal diptych: Left = Flower (upper), Right = Leaves & Stem (lower)",
+    "prompt_template": "Match the exact hand-drawn botanical illustration style, bold dark ink outlines, subtle textured shading, and vivid saturated gouache and colored-pencil pigments of the reference image. A clean horizontal diptych of two completely separate, self-contained spot illustrations side by side on a fully transparent background, with wide empty transparent space between them and around all edges. Left side: An isolated, compact illustration of the flower head of a {common_name} ({latin_name}) — {flower_details}, cleanly finished at the base with no long stem. Right side: An isolated, compact illustration of the foliage of the same {common_name} ({latin_name}) — {leaf_details}, with zero flowers or buds. Strict rules: Both pieces must fit comfortably inside equal-sized invisible square bounding boxes centered on the left and right halves. No text, no labels, no numbers, no borders, no dividing lines, no cast shadows, no background color or paper texture, and no overlapping between the left and right illustrations."
+  },
+  "plants": [
+    {
+      "id": 1,
+      "common_name": "Water Lily",
+      "latin_name": "Nymphaea odorata",
+      "category": "Unmistakable Silhouettes",
+      "flower_details": "a lush, layered bright pink-and-white floating bloom with a glowing golden stamen center",
+      "leaf_details": "a compact circular green floating lily pad with a crisp V-notch, radiating veins, and a short curved reddish stem"
+    },
+    {
+      "id": 2,
+      "common_name": "Clover",
+      "latin_name": "Trifolium pratense",
+      "category": "Unmistakable Silhouettes",
+      "flower_details": "a fuzzy, globe-shaped magenta-pink flower head made of tiny clustered petals",
+      "leaf_details": "a compact cluster of classic three-leaf shamrocks with distinct pale-white V-shaped chevrons on each leaflet and a short slender stem"
+    },
+    {
+      "id": 3,
+      "common_name": "Dandelion",
+      "latin_name": "Taraxacum officinale",
+      "category": "Unmistakable Silhouettes",
+      "flower_details": "a bright, dense golden-yellow puff of fine radiating petals",
+      "leaf_details": "a tight rosette of deeply jagged, lion's-tooth green leaves radiating from a short pale central base"
+    },
+    {
+      "id": 4,
+      "common_name": "Nasturtium",
+      "latin_name": "Tropaeolum majus",
+      "category": "Unmistakable Silhouettes",
+      "flower_details": "a fiery orange-and-yellow five-petaled trumpet bloom with dark red throat streaks",
+      "leaf_details": "a compact cluster of round, flat shield-shaped green leaves with pale veins radiating from the center of each leaf"
+    },
+    {
+      "id": 5,
+      "common_name": "Passionflower",
+      "latin_name": "Passiflora incarnata",
+      "category": "Unmistakable Silhouettes",
+      "flower_details": "an intricate purple-and-white ringed bloom with wavy filaments and a prominent central stamen crown",
+      "leaf_details": "a glossy three-lobed green leaf paired with a short vine stem and tightly curled spiral green tendrils"
+    },
+    {
+      "id": 6,
+      "common_name": "Venus Flytrap",
+      "latin_name": "Dionaea muscipula",
+      "category": "Unmistakable Silhouettes",
+      "flower_details": "a neat cluster of two small white five-petaled flowers with delicate green veins and yellow stamens",
+      "leaf_details": "a compact pair of hinged, tooth-rimmed green snap-traps with vivid crimson-red interiors on short winged stems"
+    },
+    {
+      "id": 7,
+      "common_name": "Prickly Pear",
+      "latin_name": "Opuntia ficus-indica",
+      "category": "Unmistakable Silhouettes",
+      "flower_details": "a vivid golden-yellow and orange cup-shaped cactus bloom with papery overlapping petals",
+      "leaf_details": "two overlapping flat, oval jade-green cactus pads dotted with neat clusters of fine golden spines"
+    },
+    {
+      "id": 8,
+      "common_name": "Aloe Vera",
+      "latin_name": "Aloe vera",
+      "category": "Unmistakable Silhouettes",
+      "flower_details": "a compact cluster of drooping tubular bright coral-orange and yellow flowers",
+      "leaf_details": "a tight fan of thick, fleshy blue-green succulent spears with pale white speckles and soft toothed margins"
+    },
+    {
+      "id": 9,
+      "common_name": "Poppy",
+      "latin_name": "Papaver rhoeas",
+      "category": "Lobed & Jagged Leaves",
+      "flower_details": "a vivid scarlet-red bloom with four crinkled, papery petals and a jet-black central seed pod",
+      "leaf_details": "a compact cluster of deeply cut, feathery, bristly gray-green leaves on a short hairy stem"
+    },
+    {
+      "id": 10,
+      "common_name": "Thistle",
+      "latin_name": "Cirsium vulgare",
+      "category": "Lobed & Jagged Leaves",
+      "flower_details": "a vibrant purple shaving-brush tuft of spiky petals emerging from a round, prickly green involucre cup",
+      "leaf_details": "a compact cluster of wavy, deeply lobed dark-green leaves edged with sharp pale-yellow spines"
+    },
+    {
+      "id": 11,
+      "common_name": "Geranium",
+      "latin_name": "Pelargonium × hortorum",
+      "category": "Lobed & Jagged Leaves",
+      "flower_details": "a rounded, dense umbel cluster of bright crimson-red five-petaled blossoms",
+      "leaf_details": "two overlapping scalloped, rounded green leaves each marked with a distinct dark-bronze horseshoe ring"
+    },
+    {
+      "id": 12,
+      "common_name": "Buttercup",
+      "latin_name": "Ranunculus acris",
+      "category": "Lobed & Jagged Leaves",
+      "flower_details": "a glossy, bright lemon-yellow five-petaled cup bloom with a fuzzy golden center",
+      "leaf_details": "a compact cluster of deeply cleft, three-to-five-lobed crow's-foot green leaves on a short slender stem"
+    },
+    {
+      "id": 13,
+      "common_name": "Chrysanthemum",
+      "latin_name": "Chrysanthemum × morifolium",
+      "category": "Lobed & Jagged Leaves",
+      "flower_details": "a dense, spherical pom-pom bloom packed with layered warm-amber and magenta-tipped petals",
+      "leaf_details": "a compact cluster of deeply lobed, oak-like matte-green leaves with rounded toothed tips"
+    },
+    {
+      "id": 14,
+      "common_name": "Hibiscus",
+      "latin_name": "Hibiscus rosa-sinensis",
+      "category": "Lobed & Jagged Leaves",
+      "flower_details": "a large tropical hot-pink bloom with five ruffled petals and a long protruding yellow-tipped stamen column",
+      "leaf_details": "a compact pair of glossy, broad, coarsely toothed triangular emerald-green leaves on a short woody stem"
+    },
+    {
+      "id": 15,
+      "common_name": "Rose",
+      "latin_name": "Rosa × hybrida",
+      "category": "Compound & Feathery Leaves",
+      "flower_details": "a classic, lush spiraled crimson-red rose bloom with velvety layered petals",
+      "leaf_details": "a compact compound leaf of five serrated dark-green leaflets with reddish edges on a short thorny stem"
+    },
+    {
+      "id": 16,
+      "common_name": "Strawberry",
+      "latin_name": "Fragaria × ananassa",
+      "category": "Compound & Feathery Leaves",
+      "flower_details": "a charming white five-petaled blossom with a bright golden-yellow center and small green sepals peeking behind",
+      "leaf_details": "a tight fan of three deeply serrated, prominently veined bright-green leaflets on a short fuzzy stem"
+    },
+    {
+      "id": 17,
+      "common_name": "Mimosa",
+      "latin_name": "Mimosa pudica",
+      "category": "Compound & Feathery Leaves",
+      "flower_details": "a fluffy, spherical bubblegum-pink puffball bloom tipped with tiny white pollen dots",
+      "leaf_details": "a compact, symmetrical fan of delicate fern-like bipinnate green fronds with tiny paired leaflets"
+    },
+    {
+      "id": 18,
+      "common_name": "Bleeding Heart",
+      "latin_name": "Lamprocapnos spectabilis",
+      "category": "Compound & Feathery Leaves",
+      "flower_details": "a compact arching cluster of three dangling rose-pink heart-shaped locket flowers with white inner tips",
+      "leaf_details": "a neat, airy cluster of deeply divided blue-green compound foliage with soft scalloped lobes"
+    },
+    {
+      "id": 19,
+      "common_name": "Wisteria",
+      "latin_name": "Wisteria sinensis",
+      "category": "Compound & Feathery Leaves",
+      "flower_details": "a lush, compact hanging grape-like cluster of cascading lilac and deep-violet pea-shaped blossoms",
+      "leaf_details": "a gently curving compound stem bearing nine neat, paired, pointed oval emerald-green leaflets"
+    },
+    {
+      "id": 20,
+      "common_name": "Marigold",
+      "latin_name": "Tagetes erecta",
+      "category": "Compound & Feathery Leaves",
+      "flower_details": "a vibrant, tightly ruffled tangerine-orange and gold pom-pom flower head",
+      "leaf_details": "a compact cluster of finely divided, dark-green serrated fern-like fronds"
+    },
+    {
+      "id": 21,
+      "common_name": "Sunflower",
+      "latin_name": "Helianthus annuus",
+      "category": "Heart, Arrow & Broad Leaves",
+      "flower_details": "a bold golden-yellow ring of pointed petals surrounding a rich dark-brown textured seed disk",
+      "leaf_details": "a broad, rough-textured, toothed heart-shaped green leaf attached to a short thick hairy stem"
+    },
+    {
+      "id": 22,
+      "common_name": "Morning Glory",
+      "latin_name": "Ipomoea purpurea",
+      "category": "Heart, Arrow & Broad Leaves",
+      "flower_details": "a vivid royal-blue and violet funnel-shaped trumpet bloom with a crisp white star-shaped throat",
+      "leaf_details": "two smooth, pointed heart-shaped green leaves wrapped around a short twining vine stem"
+    },
+    {
+      "id": 23,
+      "common_name": "Calla Lily",
+      "latin_name": "Zantedeschia aethiopica",
+      "category": "Heart, Arrow & Broad Leaves",
+      "flower_details": "a sleek, sculptural creamy-white funnel spathe curling around a bright golden-yellow central spadix",
+      "leaf_details": "a glossy, deep-green arrowhead-shaped leaf dotted with crisp translucent white speckles on a short smooth stalk"
+    },
+    {
+      "id": 24,
+      "common_name": "Violet",
+      "latin_name": "Viola tricolor",
+      "category": "Heart, Arrow & Broad Leaves",
+      "flower_details": "a velvety deep-purple and bright-yellow five-petaled bloom with dark whisker markings in the center",
+      "leaf_details": "a compact cluster of three small, plump, scalloped heart-shaped dark-green leaves"
+    },
+    {
+      "id": 25,
+      "common_name": "Hydrangea",
+      "latin_name": "Hydrangea macrophylla",
+      "category": "Heart, Arrow & Broad Leaves",
+      "flower_details": "a big, round snowball cluster packed with sky-blue and soft-periwinkle four-petaled florets",
+      "leaf_details": "a pair of large, coarsely toothed oval green leaves with deeply etched, prominent pale veins"
+    },
+    {
+      "id": 26,
+      "common_name": "Bird of Paradise",
+      "latin_name": "Strelitzia reginae",
+      "category": "Heart, Arrow & Broad Leaves",
+      "flower_details": "a striking crane-like bloom with fiery orange pointed petals and a vivid cobalt-blue tongue emerging from a green beak-like spathe",
+      "leaf_details": "a compact cluster of bold, stiff blue-green banana-like paddle leaves with crisp wind-split edges"
+    },
+    {
+      "id": 27,
+      "common_name": "Tulip",
+      "latin_name": "Tulipa gesneriana",
+      "category": "Straps, Swords & Needles",
+      "flower_details": "a smooth, cup-shaped crimson-red bloom with vivid yellow-flamed petal edges",
+      "leaf_details": "a compact pair of broad, waxy, gracefully curving blue-green strap leaves clasping a short base"
+    },
+    {
+      "id": 28,
+      "common_name": "Iris",
+      "latin_name": "Iris germanica",
+      "category": "Straps, Swords & Needles",
+      "flower_details": "an intricate royal-purple bearded bloom with ruffled upright petals and drooping falls accented by a bright gold beard",
+      "leaf_details": "a tight, flat, overlapping fan of rigid, pointed sword-like blue-green blades"
+    },
+    {
+      "id": 29,
+      "common_name": "Lily of the Valley",
+      "latin_name": "Convallaria majalis",
+      "category": "Straps, Swords & Needles",
+      "flower_details": "a delicate, compact curving spray of dainty white nodding bell-shaped flowers",
+      "leaf_details": "two wide, smooth, bright-green oval leaves with crisp parallel longitudinal veins sheathing a short base"
+    },
+    {
+      "id": 30,
+      "common_name": "Lavender",
+      "latin_name": "Lavandula angustifolia",
+      "category": "Straps, Swords & Needles",
+      "flower_details": "a tight bundle of three plump, fragrant deep-violet flower spikes composed of tiny whorled florets",
+      "leaf_details": "a compact bushy tuft of narrow, opposite silvery-gray-green needle-like leaves on short woody stems"
+    },
+    {
+      "id": 31,
+      "common_name": "Moth Orchid",
+      "latin_name": "Phalaenopsis amabilis",
+      "category": "Straps, Swords & Needles",
+      "flower_details": "a symmetrical, winged pure-white orchid bloom with a vivid magenta-and-gold speckled central lip",
+      "leaf_details": "a compact, stacked basal rosette of thick, glossy, rounded dark-green paddle leaves with a hint of silvery-green aerial root"
+    }
+  ]
+}

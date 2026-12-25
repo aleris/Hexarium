@@ -1,16 +1,19 @@
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, Check } from 'lucide-react';
-import { getFlatTopHexVertices, type DeckVariantId, type HexCard } from '../lib/deckMath';
+import { getFlatTopHexVertices, type HexCard } from '../lib/deckMath';
 import {
+  CARD_SIZE_OPTIONS_MM,
   PAPER_SPECS,
   buildSheetPlan,
+  mapFrontPointToBack,
+  type BackFlipMode,
   type PaperSizeId,
   type PdfPageDescriptor,
   type PrintConfig,
   type PrintLayoutMode,
 } from '../lib/printLayout';
 import { RULEBOOK_PAGE_COUNT } from '../lib/rulesData';
-import type { CardTheme } from '../themes';
+import type { CardTheme, PlantNameLanguage } from '../themes';
 import {
   CoverSheetPreview,
   DuplexBlankSheetPreview,
@@ -25,7 +28,6 @@ interface PrintSheetsViewProps {
   theme: CardTheme;
   config: PrintConfig;
   onChangeConfig: (next: PrintConfig) => void;
-  onChangeDeckVariant: (variant: DeckVariantId) => void;
   onDownloadPdf: () => Promise<void>;
   isExporting: boolean;
   exportProgress: number;
@@ -38,7 +40,6 @@ export function PrintSheetsView({
   theme,
   config,
   onChangeConfig,
-  onChangeDeckVariant,
   onDownloadPdf,
   isExporting,
   exportProgress,
@@ -61,7 +62,9 @@ export function PrintSheetsView({
   const rulesStartIndex = plan.pages.findIndex((p) => p.kind === 'rules');
 
   const pageCards = useMemo(() => {
-    if (!currentPage || currentPage.kind !== 'card-front') return [];
+    if (!currentPage || (currentPage.kind !== 'card-front' && currentPage.kind !== 'card-back')) {
+      return [];
+    }
     return deck.slice(currentPage.cardStartIndex, currentPage.cardStartIndex + currentPage.cardCount);
   }, [deck, currentPage]);
 
@@ -141,66 +144,65 @@ export function PrintSheetsView({
             </p>
           </div>
 
-          {/* PDF Duplex Printing Mode */}
+          {/* Double-Sided Print Mode */}
           <div className="space-y-2">
-            <span className="block text-xs font-medium text-stone-700">Double-Sided Print Order</span>
-            <div className="grid grid-cols-2 gap-1 p-1 bg-stone-100 rounded-lg">
-              {[
-                { duplex: false, label: 'Manual Feed' },
-                { duplex: true, label: 'Auto Duplex' },
-              ].map((opt) => (
-                <button
-                  key={String(opt.duplex)}
-                  type="button"
-                  onClick={() => {
-                    update('interleaveBacksForDuplex', opt.duplex);
-                    setPreviewPageIndex(0);
-                  }}
-                  className={`px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                    config.interleaveBacksForDuplex === opt.duplex
-                      ? 'bg-white text-stone-900 shadow-xs'
-                      : 'text-stone-600 hover:text-stone-900'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-            <p className="text-xs text-stone-500">
-              {config.interleaveBacksForDuplex
-                ? 'Inserts mirrored backs directly after each front sheet—ready to print double-sided (Flip on Long Edge).'
-                : `Compact PDF with 1 reusable Card Backs sheet to reload and print ${plan.cardPages}× on the reverse.`}
-            </p>
-          </div>
-
-          {/* Deck Count */}
-          <div className="space-y-2">
-            <span className="block text-xs font-medium text-stone-700">Deck Size</span>
+            <span className="block text-xs font-medium text-stone-700">Double-Sided Print Mode</span>
             <div className="grid grid-cols-3 gap-1 p-1 bg-stone-100 rounded-lg">
               {(
                 [
-                  { id: 'extended-57', label: '57 Cards' },
-                  { id: 'base-30', label: '30 Base' },
-                  { id: 'full-plane-31', label: '31 Plane' },
+                  {
+                    id: 'manual-short',
+                    label: 'Manual Flip',
+                    duplex: false,
+                    flip: 'short-edge' as BackFlipMode,
+                  },
+                  {
+                    id: 'manual-long',
+                    label: 'Manual Upright',
+                    duplex: false,
+                    flip: 'long-edge' as BackFlipMode,
+                  },
+                  {
+                    id: 'auto-duplex',
+                    label: 'Auto Duplex',
+                    duplex: true,
+                    flip: 'long-edge' as BackFlipMode,
+                  },
                 ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => {
-                    onChangeDeckVariant(opt.id);
-                    setPreviewPageIndex(0);
-                  }}
-                  className={`px-2.5 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                    config.deckVariant === opt.id
-                      ? 'bg-white text-stone-900 shadow-xs'
-                      : 'text-stone-600 hover:text-stone-900'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+              ).map((opt) => {
+                const isActive =
+                  config.interleaveBacksForDuplex === opt.duplex &&
+                  (opt.duplex || config.backFlipMode === opt.flip);
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      onChangeConfig({
+                        ...config,
+                        interleaveBacksForDuplex: opt.duplex,
+                        backFlipMode: opt.flip,
+                      });
+                      setPreviewPageIndex(0);
+                    }}
+                    className={`px-2 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                      isActive
+                        ? 'bg-white text-stone-900 shadow-xs'
+                        : 'text-stone-600 hover:text-stone-900'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
             </div>
+            <p className="text-xs text-stone-500">
+              {config.interleaveBacksForDuplex
+                ? 'Inserts each mirrored Foliage back sheet directly after its Bloom front sheet—ready for automatic duplex (Flip on Long Edge).'
+                : config.backFlipMode === 'short-edge'
+                  ? `Default for non-duplex printers: place printed sheets back in the exact same position—all ${plan.cardPages} card back sheets and token backs are pre-flipped 180° for underside printing.`
+                  : `Groups all ${plan.cardPages} Bloom front sheets followed by ${plan.cardPages} upright long-edge mirrored Foliage backs for manual reloading.`}
+            </p>
           </div>
 
           {/* Paper Format */}
@@ -227,31 +229,58 @@ export function PrintSheetsView({
             </div>
           </div>
 
+          {/* Plant Name Language */}
+          <div className="space-y-2">
+            <span className="block text-xs font-medium text-stone-700">Plant Names on Cards</span>
+            <div className="grid grid-cols-2 gap-1 p-1 bg-stone-100 rounded-lg">
+              {(
+                [
+                  { id: 'en', label: 'English' },
+                  { id: 'ro', label: 'Română' },
+                ] as Array<{ id: PlantNameLanguage; label: string }>
+              ).map((lang) => (
+                <button
+                  key={lang.id}
+                  type="button"
+                  onClick={() => update('plantLanguage', lang.id)}
+                  className={`px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                    config.plantLanguage === lang.id
+                      ? 'bg-white text-stone-900 shadow-xs'
+                      : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  {lang.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-stone-500">
+              {config.plantLanguage === 'ro'
+                ? 'Displays Romanian common names along the left wedge edge and Latin binomials on the right.'
+                : 'Displays English common names along the left wedge edge and Latin binomials on the right.'}
+            </p>
+          </div>
+
           {/* Card Size */}
           <div className="space-y-2">
             <span className="block text-xs font-medium text-stone-700">
               Hexagon Diameter (Corner-to-Corner)
             </span>
             <div className="grid grid-cols-3 gap-1 p-1 bg-stone-100 rounded-lg">
-              {[
-                { mm: 54, label: '54 mm' },
-                { mm: 60, label: '60 mm' },
-                { mm: 70, label: '70 mm' },
-              ].map((size) => (
+              {CARD_SIZE_OPTIONS_MM.map((mm) => (
                 <button
-                  key={size.mm}
+                  key={mm}
                   type="button"
                   onClick={() => {
-                    update('cardDiameterMm', size.mm);
+                    update('cardDiameterMm', mm);
                     setPreviewPageIndex(0);
                   }}
                   className={`px-2.5 py-2 text-xs font-medium font-mono rounded-md transition-colors whitespace-nowrap ${
-                    config.cardDiameterMm === size.mm
+                    config.cardDiameterMm === mm
                       ? 'bg-white text-stone-900 shadow-xs'
                       : 'text-stone-600 hover:text-stone-900'
                   }`}
                 >
-                  {size.label}
+                  {mm} mm
                 </button>
               ))}
             </div>
@@ -324,8 +353,8 @@ export function PrintSheetsView({
               {
                 key: 'includeCardBacks' as const,
                 label: config.interleaveBacksForDuplex
-                  ? `Include card backs after each sheet (${plan.cardPages})`
-                  : 'Include mirrored card backs sheet',
+                  ? `Include foliage backs after each sheet (${plan.cardPages})`
+                  : `Include matching foliage card backs (${plan.cardPages} sheets)`,
                 disabled: false,
               },
               {
@@ -407,7 +436,9 @@ export function PrintSheetsView({
                   <span className="font-mono text-xs text-stone-500">
                     {config.interleaveBacksForDuplex
                       ? 'Auto-Duplex Order, Cutting & Token Reference'
-                      : 'Manual Print Order, Cutting & Token Reference'}
+                      : config.backFlipMode === 'short-edge'
+                        ? 'Same-Position Manual Reload (180° Flipped Backs)'
+                        : 'Manual Print Order, Cutting & Token Reference'}
                   </span>
                 </>
               ) : currentPage?.kind === 'cover' ? (
@@ -415,7 +446,7 @@ export function PrintSheetsView({
                   <span className="font-medium text-stone-900">Cover Page</span>
                   <span className="mx-2 text-stone-300">·</span>
                   <span className="font-mono text-xs text-stone-500">
-                    Keepable Title Page & 8-Game Directory
+                    Keepable Title Page &amp; 12-Game Directory
                   </span>
                 </>
               ) : currentPage?.kind === 'duplex-blank' ? (
@@ -425,11 +456,17 @@ export function PrintSheetsView({
                     : 'Blank Duplex Alignment Page'}
                 </span>
               ) : currentPage?.kind === 'card-back' ? (
-                <span className="font-medium text-stone-900">
-                  {currentPage.sheetIndex !== null
-                    ? `Card Backs — Sheet ${currentPage.sheetIndex + 1} of ${plan.cardPages} (${currentPage.slotCount} cards)`
-                    : `Card Backs Sheet (Print ${plan.cardPages}×)`}
-                </span>
+                <>
+                  <span className="font-medium text-stone-900">
+                    Card Backs — Sheet {currentPage.sheetIndex + 1} of {plan.cardPages}
+                  </span>
+                  <span className="mx-2 text-stone-300">·</span>
+                  <span className="font-mono text-xs text-stone-500 tabular-nums">
+                    Cards #{String(pageCards[0]?.cardNumber ?? 1).padStart(2, '0')}–#
+                    {String(pageCards[pageCards.length - 1]?.cardNumber ?? 1).padStart(2, '0')} (
+                    {config.backFlipMode === 'short-edge' ? '180° Flipped Foliage' : 'Mirrored Foliage'})
+                  </span>
+                </>
               ) : currentPage?.kind === 'tokens-front' ? (
                 <>
                   <span className="font-medium text-stone-900">Game Tokens — Front Sheet</span>
@@ -443,7 +480,9 @@ export function PrintSheetsView({
                   <span className="font-medium text-stone-900">Game Tokens — Back Sheet</span>
                   <span className="mx-2 text-stone-300">·</span>
                   <span className="font-mono text-xs text-stone-500">
-                    Matches Front · 88 Hex Tokens
+                    {config.backFlipMode === 'short-edge'
+                      ? '180° Flipped · Matches Front · 88 Hex Tokens'
+                      : 'Matches Front · 88 Hex Tokens'}
                   </span>
                 </>
               ) : currentPage?.kind === 'rules' ? (
@@ -459,7 +498,11 @@ export function PrintSheetsView({
                         ? 'Honeycomb Territory · Twin Blossom Chain'
                         : currentPage.rulePage === 3
                           ? 'Garden Architect · Hive Sabotage'
-                          : 'Autumn Containment · Silent Pollination'}
+                          : currentPage.rulePage === 4
+                            ? 'Autumn Containment · Silent Pollination'
+                            : currentPage.rulePage === 5
+                              ? 'Herbarium Match · Canopy & Understory'
+                              : 'Field Botanist’s Sprint · Seasonal Harvest'}
                   </span>
                 </>
               ) : currentPage?.kind === 'card-front' ? (
@@ -595,6 +638,7 @@ export function PrintSheetsView({
                   marginMm={plan.marginMm}
                   showCutMarks={config.showCutMarks}
                   side="back"
+                  backFlipMode={config.backFlipMode}
                 />
               ) : currentPage?.kind === 'card-back' || currentPage?.kind === 'card-front' ? (
                 <svg
@@ -604,9 +648,7 @@ export function PrintSheetsView({
                   role="img"
                   aria-label={
                     currentPage.kind === 'card-back'
-                      ? currentPage.sheetIndex !== null
-                        ? `Card backs sheet ${currentPage.sheetIndex + 1}`
-                        : 'Card backs'
+                      ? `Card backs sheet ${currentPage.sheetIndex + 1} of ${plan.cardPages}`
                       : `Card sheet ${currentPage.sheetIndex + 1} of ${plan.cardPages}`
                   }
                 >
@@ -619,9 +661,9 @@ export function PrintSheetsView({
                     fontFamily="Plus Jakarta Sans, sans-serif"
                   >
                     {currentPage.kind === 'card-back'
-                      ? currentPage.sheetIndex !== null
-                        ? `Hexarium · Card Backs Sheet ${currentPage.sheetIndex + 1} of ${plan.cardPages}`
-                        : 'Hexarium · Card Backs'
+                      ? config.backFlipMode === 'short-edge'
+                        ? `Hexarium · Card Backs Sheet ${currentPage.sheetIndex + 1} of ${plan.cardPages} (180° Flipped) · ${config.cardDiameterMm} mm`
+                        : `Hexarium · Card Backs Sheet ${currentPage.sheetIndex + 1} of ${plan.cardPages} · ${config.cardDiameterMm} mm`
                       : `Hexarium · Card Sheet ${currentPage.sheetIndex + 1} of ${plan.cardPages} · ${config.cardDiameterMm} mm`}
                   </text>
 
@@ -637,113 +679,54 @@ export function PrintSheetsView({
                     strokeDasharray="1.5 1.5"
                   />
 
-                  {currentPage.kind === 'card-back'
-                    ? plan.slotsPerPage.slice(0, currentPage.slotCount).map((slot, idx) => {
-                        const cx = plan.paper.widthMm - slot.cx;
-                        const cy = slot.cy;
-                        const outer = getFlatTopHexVertices(slot.radius, cx, cy);
-                        const inner = getFlatTopHexVertices(slot.radius * 0.89, cx, cy);
-                        const clipId = `hex-back-clip-${idx}`;
-                        return (
-                          <g key={idx}>
-                            <defs>
-                              <clipPath id={clipId}>
-                                <polygon
-                                  points={inner
-                                    .map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`)
-                                    .join(' ')}
-                                />
-                              </clipPath>
-                            </defs>
-                            {/* Neutral outer hexagonal border */}
-                            <polygon
-                              points={outer.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ')}
-                              fill={theme.cardBackBorderColor}
-                              stroke="#57534E"
-                              strokeWidth="0.3"
-                            />
-                            {/* Autumn leaf ground botanical pattern clipped inside neutral border */}
-                            <g clipPath={`url(#${clipId})`}>
-                              <image
-                                href={theme.cardBackImageUrl}
-                                x={cx - slot.radius}
-                                y={cy - slot.radius}
-                                width={slot.radius * 2}
-                                height={slot.radius * 2}
-                                preserveAspectRatio="xMidYMid slice"
-                              />
-                            </g>
-                            {/* Subtle inner neutral hairline separating pattern and neutral border */}
-                            <polygon
-                              points={inner.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ')}
-                              fill="none"
-                              stroke={theme.cardBackInnerStrokeColor}
-                              strokeWidth="0.35"
-                            />
-                            {/* Corner cut ticks */}
-                            {config.showCutMarks &&
-                              outer.map((v, vi) => {
-                                const dx = v.x - cx;
-                                const dy = v.y - cy;
-                                const len = Math.hypot(dx, dy) || 1;
-                                const ux = dx / len;
-                                const uy = dy / len;
-                                return (
-                                  <line
-                                    key={vi}
-                                    x1={v.x + ux * 0.6}
-                                    y1={v.y + uy * 0.6}
-                                    x2={v.x + ux * 2.2}
-                                    y2={v.y + uy * 2.2}
-                                    stroke="#A8A29E"
-                                    strokeWidth="0.2"
-                                  />
-                                );
-                              })}
-                          </g>
-                        );
-                      })
-                    : pageCards.map((card, idx) => {
-                        const slot = plan.slotsPerPage[idx];
-                        if (!slot) return null;
-                        const scale = slot.radius / 100;
-                        const verts = getFlatTopHexVertices(slot.radius, slot.cx, slot.cy);
-                        return (
-                          <g key={card.cardNumber}>
-                            <g
-                              transform={`translate(${slot.cx.toFixed(2)}, ${slot.cy.toFixed(2)}) scale(${scale.toFixed(4)})`}
-                            >
-                              <HexCardGroup
-                                card={card}
-                                theme={theme}
-                                showWedgeDividers={config.showWedgeDividers}
-                                showCutBorder={true}
-                              />
-                            </g>
+                  {pageCards.map((card, idx) => {
+                    const slot = plan.slotsPerPage[idx];
+                    if (!slot) return null;
+                    const isBack = currentPage.kind === 'card-back';
+                    const mapped = isBack
+                      ? mapFrontPointToBack(slot.cx, slot.cy, plan.paper, config.backFlipMode)
+                      : { cx: slot.cx, cy: slot.cy, rotate180: false };
+                    const { cx, cy, rotate180 } = mapped;
+                    const scale = slot.radius / 100;
+                    const verts = getFlatTopHexVertices(slot.radius, cx, cy);
+                    return (
+                      <g key={`${isBack ? 'back' : 'front'}-${card.cardNumber}`}>
+                        <g
+                          transform={`translate(${cx.toFixed(2)}, ${cy.toFixed(2)}) scale(${scale.toFixed(4)})`}
+                        >
+                          <HexCardGroup
+                            card={card}
+                            theme={theme}
+                            face={isBack ? 'back' : 'front'}
+                            rotationSteps={rotate180 ? 3 : 0}
+                            showWedgeDividers={config.showWedgeDividers}
+                            showCutBorder={true}
+                          />
+                        </g>
 
-                            {/* Corner cut ticks */}
-                            {config.showCutMarks &&
-                              verts.map((v, vi) => {
-                                const dx = v.x - slot.cx;
-                                const dy = v.y - slot.cy;
-                                const len = Math.hypot(dx, dy) || 1;
-                                const ux = dx / len;
-                                const uy = dy / len;
-                                return (
-                                  <line
-                                    key={vi}
-                                    x1={v.x + ux * 0.6}
-                                    y1={v.y + uy * 0.6}
-                                    x2={v.x + ux * 2.2}
-                                    y2={v.y + uy * 2.2}
-                                    stroke="#A8A29E"
-                                    strokeWidth="0.2"
-                                  />
-                                );
-                              })}
-                          </g>
-                        );
-                      })}
+                        {/* Corner cut ticks */}
+                        {config.showCutMarks &&
+                          verts.map((v, vi) => {
+                            const dx = v.x - cx;
+                            const dy = v.y - cy;
+                            const len = Math.hypot(dx, dy) || 1;
+                            const ux = dx / len;
+                            const uy = dy / len;
+                            return (
+                              <line
+                                key={vi}
+                                x1={v.x + ux * 0.6}
+                                y1={v.y + uy * 0.6}
+                                x2={v.x + ux * 2.2}
+                                y2={v.y + uy * 2.2}
+                                stroke="#A8A29E"
+                                strokeWidth="0.2"
+                              />
+                            );
+                          })}
+                      </g>
+                    );
+                  })}
                 </svg>
               ) : null}
             </div>

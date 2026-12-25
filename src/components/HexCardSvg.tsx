@@ -2,16 +2,22 @@ import { useId } from 'react';
 import {
   HEX_EDGES_GEOMETRY,
   getFlatTopHexVertices,
+  mirrorHexEdgesForBack,
+  wrapWedgeLabel,
   type HexCard,
 } from '../lib/deckMath';
 import type { CardTheme } from '../themes';
 
+export type HexCardFace = 'front' | 'back';
+
 export interface HexCardGroupProps {
   card: HexCard;
   theme: CardTheme;
+  /** Render the Bloom front (default) or the horizontally-mirrored Foliage back. */
+  face?: HexCardFace;
   /** Clockwise 60-degree rotation increments (0..5) for snapping cards on a hex table. */
   rotationSteps?: number;
-  /** Optional edge indices (0..5, in card's native edge numbering) to highlight. */
+  /** Optional edge indices (0..5, in the rendered face's edge numbering) to highlight. */
   highlightedEdges?: number[];
   showWedgeDividers?: boolean;
   showCutBorder?: boolean;
@@ -23,45 +29,66 @@ export interface HexCardSvgProps extends HexCardGroupProps {
 
 const R = 100;
 const INNER_R = 94;
+const BACK_SECOND_INNER_R = 90.8;
 const CENTER_HEX_R = 14;
-const IMAGE_SIZE = 46;
-const IMAGE_CENTER_DIST = 58.5;
+const IMAGE_SIZE = 54;
+const IMAGE_CENTER_DIST = 54.5;
 
-// Flower label along each wedge's left dashed divider (in upright wedge local coords):
-// Left divider runs from (0,0) to (-0.5*r, +0.866*r).
-// Rotating text by -60° aligns top of letters toward the dashed line (padding ~1.5u)
-// and bottom/baseline toward the flower image.
-const SQRT3_HALF = Math.sqrt(3) / 2;
-const LABEL_START_R = 85;
-const LABEL_BASELINE_OFFSET = 5.6;
-const LABEL_FONT_SIZE = 5.8;
-const LABEL_X = -0.5 * LABEL_START_R + SQRT3_HALF * LABEL_BASELINE_OFFSET;
-const LABEL_Y = SQRT3_HALF * LABEL_START_R + 0.5 * LABEL_BASELINE_OFFSET;
-const LABEL_COLOR = '#44403C';
+// Dual wedge edge labels (upright wedge local coords, flat outer edge at bottom y = +86.6):
+// Left dashed divider runs from (0,0) to (-0.5*r, +0.866*r). Rotating by -60° (textAnchor="start")
+// places the upper part of the letters toward the left dashed line and bottom/baseline toward the drawing.
+// Right dashed divider runs from (0,0) to (+0.5*r, +0.866*r). Rotating by +60° (textAnchor="end")
+// places the upper part of the letters toward the right dashed line and bottom/baseline toward the drawing.
+const SQRT3 = Math.sqrt(3);
+const SQRT3_HALF = SQRT3 / 2;
+const LABEL_START_R = 88.8;
+const LABEL_BASELINE_OFFSET = 3.35;
+const WEDGE_LABEL_FONT_SIZE = 3.1;
+const WEDGE_LABEL_LINE_HEIGHT = 3.6;
+const WEDGE_LABEL_LINE2_INSET = WEDGE_LABEL_LINE_HEIGHT / SQRT3;
+const WEDGE_LABEL_FONT_FAMILY = "'Plus Jakarta Sans', 'Helvetica Neue', Arial, sans-serif";
+const LEFT_LABEL_X = -0.5 * LABEL_START_R + SQRT3_HALF * LABEL_BASELINE_OFFSET;
+const LEFT_LABEL_Y = SQRT3_HALF * LABEL_START_R + 0.5 * LABEL_BASELINE_OFFSET;
+const RIGHT_LABEL_X = 0.5 * LABEL_START_R - SQRT3_HALF * LABEL_BASELINE_OFFSET;
+const RIGHT_LABEL_Y = SQRT3_HALF * LABEL_START_R + 0.5 * LABEL_BASELINE_OFFSET;
+const FRONT_LABEL_COLOR = '#57514A';
+const BACK_LABEL_COLOR = '#524B41';
 
 const OUTER_VERTICES = getFlatTopHexVertices(R, 0, 0);
 const INNER_VERTICES = getFlatTopHexVertices(INNER_R, 0, 0);
+const BACK_SECOND_INNER_VERTICES = getFlatTopHexVertices(BACK_SECOND_INNER_R, 0, 0);
 const CENTER_VERTICES = getFlatTopHexVertices(CENTER_HEX_R, 0, 0);
 const OUTER_POINTS_STR = OUTER_VERTICES.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
 const INNER_POINTS_STR = INNER_VERTICES.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
+const BACK_SECOND_INNER_POINTS_STR = BACK_SECOND_INNER_VERTICES.map(
+  (p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`,
+).join(' ');
 const CENTER_POINTS_STR = CENTER_VERTICES.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
 
 /**
  * Pure SVG <g> centered at (0, 0) with circumradius R = 100.
- * Safe to compose directly inside multi-card SVGs (Edge-Link Verifier, Print Sheet Preview, Rules Diagrams)
- * using transform="translate(cx, cy) scale(r / 100)" with zero nested-SVG viewport clipping.
+ * Supports both the Bloom Front (crisp ivory + flowers) and Foliage Back (warm herbarium
+ * parchment + horizontally mirrored leaf artwork), with subtle English + Latin names along the
+ * left and right dashed wedge dividers.
  */
 export function HexCardGroup({
   card,
   theme,
+  face = 'front',
   rotationSteps = 0,
   highlightedEdges = [],
   showWedgeDividers = true,
   showCutBorder = true,
 }: HexCardGroupProps) {
   const uid = useId().replace(/:/g, '');
+  const isBack = face === 'back';
   const cardRotateDeg = (((rotationSteps % 6) + 6) % 6) * 60;
   const highlightedSet = new Set(highlightedEdges);
+  const activeEdges = isBack ? mirrorHexEdgesForBack(card.edges) : card.edges;
+
+  const bgFill = isBack ? theme.cardBackBackground : theme.cardBackground;
+  const borderStroke = isBack ? theme.cardBackBorderColor : theme.cardBorderColor;
+  const dividerStroke = isBack ? theme.cardBackWedgeDividerColor : theme.wedgeDividerColor;
 
   return (
     <g>
@@ -83,23 +110,32 @@ export function HexCardGroup({
       </defs>
 
       <g transform={cardRotateDeg !== 0 ? `rotate(${cardRotateDeg})` : undefined}>
-        {/* Neutral warm card stock base */}
+        {/* Card face fill (ivory front vs warm herbarium parchment back) */}
         <polygon
           points={OUTER_POINTS_STR}
-          fill={theme.cardBackground}
-          stroke={showCutBorder ? theme.cardBorderColor : 'none'}
+          fill={bgFill}
+          stroke={showCutBorder ? borderStroke : 'none'}
           strokeWidth={showCutBorder ? 1.8 : 0}
           strokeLinejoin="round"
         />
 
-        {/* Delicate inner framing hairline */}
+        {/* Delicate inner framing hairline (double frame on foliage back for unmistakable front/back distinction) */}
         <polygon
           points={INNER_POINTS_STR}
           fill="none"
-          stroke={theme.wedgeDividerColor}
-          strokeWidth={0.85}
+          stroke={isBack ? theme.cardBackInnerStrokeColor : dividerStroke}
+          strokeWidth={isBack ? 1.0 : 0.85}
           strokeLinejoin="round"
         />
+        {isBack && (
+          <polygon
+            points={BACK_SECOND_INNER_POINTS_STR}
+            fill="none"
+            stroke={dividerStroke}
+            strokeWidth={0.55}
+            strokeLinejoin="round"
+          />
+        )}
 
         {/* Highlighted wedge tints */}
         {HEX_EDGES_GEOMETRY.map((edge) => {
@@ -113,7 +149,7 @@ export function HexCardGroup({
               <polygon
                 points={`0,0 ${p1x},${p1y} ${p2x},${p2y}`}
                 fill={theme.accentColor}
-                fillOpacity={0.11}
+                fillOpacity={0.12}
               />
               <line
                 x1={(edge.vStartUnit.x * R).toFixed(2)}
@@ -130,43 +166,76 @@ export function HexCardGroup({
 
         {/* 1/6 sector radial dividers */}
         {showWedgeDividers && (
-          <g stroke={theme.wedgeDividerColor} strokeWidth={0.8} strokeDasharray="2.5 2.5">
+          <g stroke={dividerStroke} strokeWidth={0.8} strokeDasharray="2.5 2.5">
             {INNER_VERTICES.map((v, idx) => (
               <line key={idx} x1="0" y1="0" x2={v.x.toFixed(2)} y2={v.y.toFixed(2)} />
             ))}
           </g>
         )}
 
-        {/* Six botanical symbols & rotated edge labels, each strictly inside its 1/6 wedge */}
+        {/* Six botanical symbols & dual rotated edge labels (Common left, Latin right) */}
         <g clipPath={`url(#${uid}-hex-clip)`}>
           {HEX_EDGES_GEOMETRY.map((edge) => {
-            const symbolId = card.edges[edge.edgeIndex];
+            const symbolId = activeEdges[edge.edgeIndex];
             const symbol = theme.symbols[symbolId];
             if (!symbol) return null;
+
+            const commonLines = wrapWedgeLabel(symbol.name);
+            const latinLines = wrapWedgeLabel(symbol.latinName);
+            const labelColor = isBack ? BACK_LABEL_COLOR : FRONT_LABEL_COLOR;
 
             return (
               <g key={edge.edgeIndex} clipPath={`url(#${uid}-wedge-${edge.edgeIndex})`}>
                 <g transform={`rotate(${edge.imageRotationDeg})`}>
                   <image
-                    href={symbol.imageUrl}
+                    href={isBack ? symbol.leafImageUrl : symbol.imageUrl}
                     x={-IMAGE_SIZE / 2}
                     y={IMAGE_CENTER_DIST - IMAGE_SIZE / 2}
                     width={IMAGE_SIZE}
                     height={IMAGE_SIZE}
                     preserveAspectRatio="xMidYMax meet"
                   />
+                  {/* Left edge: Common name (top to dashed line, bottom to drawing; wraps into corner) */}
                   <text
-                    x={0}
-                    y={0}
-                    transform={`translate(${LABEL_X.toFixed(2)}, ${LABEL_Y.toFixed(2)}) rotate(-60)`}
-                    fontSize={LABEL_FONT_SIZE}
-                    fontWeight={500}
-                    fontFamily="'Plus Jakarta Sans', 'Helvetica Neue', Arial, sans-serif"
-                    fill={LABEL_COLOR}
+                    transform={`translate(${LEFT_LABEL_X.toFixed(2)}, ${LEFT_LABEL_Y.toFixed(2)}) rotate(-60)`}
+                    fontSize={WEDGE_LABEL_FONT_SIZE}
+                    fontWeight={400}
+                    fontStyle="normal"
+                    fontFamily={WEDGE_LABEL_FONT_FAMILY}
+                    fill={labelColor}
                     textAnchor="start"
                     dominantBaseline="alphabetic"
                   >
-                    {symbol.name}
+                    {commonLines.map((line, lineIdx) => (
+                      <tspan
+                        key={lineIdx}
+                        x={(lineIdx * WEDGE_LABEL_LINE2_INSET).toFixed(2)}
+                        y={(lineIdx * WEDGE_LABEL_LINE_HEIGHT).toFixed(2)}
+                      >
+                        {line}
+                      </tspan>
+                    ))}
+                  </text>
+                  {/* Right edge: Latin scientific name (exact same size/weight/font, italic) */}
+                  <text
+                    transform={`translate(${RIGHT_LABEL_X.toFixed(2)}, ${RIGHT_LABEL_Y.toFixed(2)}) rotate(60)`}
+                    fontSize={WEDGE_LABEL_FONT_SIZE}
+                    fontWeight={400}
+                    fontStyle="italic"
+                    fontFamily={WEDGE_LABEL_FONT_FAMILY}
+                    fill={labelColor}
+                    textAnchor="end"
+                    dominantBaseline="alphabetic"
+                  >
+                    {latinLines.map((line, lineIdx) => (
+                      <tspan
+                        key={lineIdx}
+                        x={(-lineIdx * WEDGE_LABEL_LINE2_INSET).toFixed(2)}
+                        y={(lineIdx * WEDGE_LABEL_LINE_HEIGHT).toFixed(2)}
+                      >
+                        {line}
+                      </tspan>
+                    ))}
                   </text>
                 </g>
               </g>
@@ -177,25 +246,29 @@ export function HexCardGroup({
         {/* Central dashed hexagon hub */}
         <polygon
           points={CENTER_POINTS_STR}
-          fill={theme.cardBackground}
-          stroke={theme.wedgeDividerColor}
+          fill={bgFill}
+          stroke={isBack ? theme.cardBackInnerStrokeColor : dividerStroke}
           strokeWidth={0.95}
           strokeDasharray="2.5 2.5"
           strokeLinejoin="round"
         />
+        {isBack && (
+          <circle cx="0" cy="0" r="2.2" fill={theme.cardBackInnerStrokeColor} fillOpacity={0.7} />
+        )}
       </g>
     </g>
   );
 }
 
 export function HexCardSvg({ className = 'w-full h-auto', ...props }: HexCardSvgProps) {
-  const { card, theme } = props;
+  const { card, theme, face = 'front' } = props;
+  const activeEdges = face === 'back' ? mirrorHexEdgesForBack(card.edges) : card.edges;
   return (
     <svg
       viewBox="-105 -92 210 184"
       className={className}
       role="img"
-      aria-label={`Hexagonal card #${card.cardNumber} (${card.placementType === 'rearranged' ? 'rearranged variant' : 'base card'}) with ${card.edges.map((id) => theme.symbols[id]?.name ?? '').join(', ')}`}
+      aria-label={`Hexagonal card #${card.cardNumber} ${face === 'back' ? 'foliage back' : 'bloom front'} with ${activeEdges.map((id) => theme.symbols[id]?.name ?? '').join(', ')}`}
     >
       <HexCardGroup {...props} />
     </svg>

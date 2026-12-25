@@ -18,7 +18,7 @@ import {
 import { GameDiagramSvg } from './GameDiagramSvg';
 
 interface RulebookSheetPreviewProps {
-  page: 1 | 2 | 3 | 4;
+  page: 1 | 2 | 3 | 4 | 5 | 6;
   deckCount: number;
   paperSize: PaperSizeId;
 }
@@ -96,9 +96,18 @@ export function RulebookSheetPreview({
   paperSize,
 }: RulebookSheetPreviewProps) {
   const aspectClass = paperSize === 'a4' ? 'aspect-[210/297]' : 'aspect-[215.9/279.4]';
-  const page2Modes = ADDITIONAL_GAME_MODES.slice(0, 2);
-  const page3Modes = ADDITIONAL_GAME_MODES.slice(2, 4);
-  const page4Modes = ADDITIONAL_GAME_MODES.slice(4, 6);
+  const pageModes =
+    page === 2
+      ? ADDITIONAL_GAME_MODES.slice(0, 2)
+      : page === 3
+        ? ADDITIONAL_GAME_MODES.slice(2, 4)
+        : page === 4
+          ? ADDITIONAL_GAME_MODES.slice(4, 6)
+          : page === 5
+            ? ADDITIONAL_GAME_MODES.slice(6, 8)
+            : page === 6
+              ? ADDITIONAL_GAME_MODES.slice(8, 10)
+              : [];
 
   const pageSubtitle =
     page === 1
@@ -107,7 +116,11 @@ export function RulebookSheetPreview({
         ? 'Honeycomb Territory · Twin Blossom Chain'
         : page === 3
           ? 'Garden Architect · Hive Sabotage'
-          : 'Autumn Containment · Silent Pollination';
+          : page === 4
+            ? 'Autumn Containment · Silent Pollination'
+            : page === 5
+              ? 'Herbarium Match · Canopy & Understory'
+              : 'Field Botanist’s Sprint · Seasonal Harvest';
 
   return (
     <div
@@ -255,21 +268,9 @@ export function RulebookSheetPreview({
               </div>
             </div>
           </div>
-        ) : page === 2 ? (
-          <div className="pt-2.5 grid grid-cols-2 gap-4">
-            {page2Modes.map((mode) => (
-              <ModeColumn key={mode.number} mode={mode} />
-            ))}
-          </div>
-        ) : page === 3 ? (
-          <div className="pt-2.5 grid grid-cols-2 gap-4">
-            {page3Modes.map((mode) => (
-              <ModeColumn key={mode.number} mode={mode} />
-            ))}
-          </div>
         ) : (
           <div className="pt-2.5 grid grid-cols-2 gap-4">
-            {page4Modes.map((mode) => (
+            {pageModes.map((mode) => (
               <ModeColumn key={mode.number} mode={mode} />
             ))}
           </div>

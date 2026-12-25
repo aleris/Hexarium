@@ -3,6 +3,8 @@ import {
   HEX_EDGES_GEOMETRY,
   computeDealBreakdown,
   getFlatTopHexVertices,
+  mirrorHexEdgesForBack,
+  wrapWedgeLabel,
   type HexCard,
 } from './deckMath';
 import {
@@ -10,6 +12,8 @@ import {
   buildPrintingInstructions,
   buildSheetPlan,
   buildTokenSheetLayout,
+  mapFrontPointToBack,
+  type BackFlipMode,
   type DuplexBlankVariant,
   type PaperSizeId,
   type PaperSpec,
@@ -64,15 +68,18 @@ function sanitizePdfText(text: string): string {
 }
 
 /**
- * Renders one hexagonal card onto a high-resolution offscreen canvas (transparent exterior)
- * matching the exact flat-top geometry and bottom-to-edge symbol orientation of HexCardSvg.
+ * Renders one hexagonal card face (Bloom front or mirrored parchment Foliage back)
+ * onto a high-resolution offscreen canvas matching HexCardSvg geometry and dual edge labels.
  */
 function renderCardToDataUrl(
   card: HexCard,
   theme: CardTheme,
   images: Map<number, HTMLImageElement>,
   config: PrintConfig,
+  face: 'front' | 'back' = 'front',
+  rotate180 = false,
 ): string {
+  const isBack = face === 'back';
   const R = 360;
   const width = Math.round(2 * R); // 720px (~295 DPI at 62mm)
   const height = Math.round(Math.sqrt(3) * R); // 624px
@@ -88,28 +95,47 @@ function renderCardToDataUrl(
   const outerVerts = getFlatTopHexVertices(R, cx, cy);
   const innerR = R * 0.94;
   const innerVerts = getFlatTopHexVertices(innerR, cx, cy);
+  const backInnerVerts = getFlatTopHexVertices(R * 0.91, cx, cy);
 
-  // Fill outer white hexagon
+  const bgColor = isBack ? theme.cardBackBackground : theme.cardBackground;
+  const dividerColor = isBack ? theme.cardBackWedgeDividerColor : theme.wedgeDividerColor;
+  const edgeSymbols = isBack ? mirrorHexEdgesForBack(card.edges) : card.edges;
+
+  // Fill outer hexagon
   ctx.save();
+  if (rotate180) {
+    ctx.translate(cx, cy);
+    ctx.rotate(Math.PI);
+    ctx.translate(-cx, -cy);
+  }
   ctx.beginPath();
   outerVerts.forEach((v, idx) => (idx === 0 ? ctx.moveTo(v.x, v.y) : ctx.lineTo(v.x, v.y)));
   ctx.closePath();
-  ctx.fillStyle = theme.cardBackground;
+  ctx.fillStyle = bgColor;
   ctx.fill();
   ctx.clip();
 
-  // Inner subtle frame
+  // Inner subtle frame (plus second herbarium hairline on Foliage back)
   ctx.beginPath();
   innerVerts.forEach((v, idx) => (idx === 0 ? ctx.moveTo(v.x, v.y) : ctx.lineTo(v.x, v.y)));
   ctx.closePath();
-  ctx.strokeStyle = theme.wedgeDividerColor;
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = isBack ? theme.cardBackBorderColor : dividerColor;
+  ctx.lineWidth = isBack ? 4.2 : 3;
   ctx.stroke();
+
+  if (isBack) {
+    ctx.beginPath();
+    backInnerVerts.forEach((v, idx) => (idx === 0 ? ctx.moveTo(v.x, v.y) : ctx.lineTo(v.x, v.y)));
+    ctx.closePath();
+    ctx.strokeStyle = theme.cardBackInnerStrokeColor;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+  }
 
   // 1/6 radial wedge dividers
   if (config.showWedgeDividers) {
     ctx.save();
-    ctx.strokeStyle = theme.wedgeDividerColor;
+    ctx.strokeStyle = dividerColor;
     ctx.lineWidth = 2.6;
     ctx.setLineDash([8, 8]);
     for (const v of innerVerts) {
@@ -121,18 +147,26 @@ function renderCardToDataUrl(
     ctx.restore();
   }
 
-  // Draw the 6 symbols & rotated flower labels clipped strictly to their 1/6 triangular wedge
-  const imageSize = R * 0.46;
-  const imageDist = R * 0.585;
-  const sqrt3Half = Math.sqrt(3) / 2;
-  const labelStartR = R * 0.85;
-  const labelBaselineOffset = R * 0.056;
-  const labelX = -0.5 * labelStartR + sqrt3Half * labelBaselineOffset;
-  const labelY = sqrt3Half * labelStartR + 0.5 * labelBaselineOffset;
-  const labelFontPx = R * 0.058;
+  // Draw the 6 illustrations & unified dual Common (left) + italic Latin (right) wedge labels
+  const imageSize = R * 0.54;
+  const imageDist = R * 0.545;
+  const sqrt3 = Math.sqrt(3);
+  const sqrt3Half = sqrt3 / 2;
+  const labelStartR = R * 0.888;
+  const labelBaselineOffset = R * 0.0335;
+
+  const leftLabelX = -0.5 * labelStartR + sqrt3Half * labelBaselineOffset;
+  const leftLabelY = sqrt3Half * labelStartR + 0.5 * labelBaselineOffset;
+  const rightLabelX = 0.5 * labelStartR - sqrt3Half * labelBaselineOffset;
+  const rightLabelY = sqrt3Half * labelStartR + 0.5 * labelBaselineOffset;
+
+  const labelFontPx = R * 0.031;
+  const labelLineHeightPx = R * 0.036;
+  const labelLine2InsetPx = labelLineHeightPx / sqrt3;
+  const labelColor = isBack ? '#524B41' : '#57514A';
 
   for (const edge of HEX_EDGES_GEOMETRY) {
-    const symbolId = card.edges[edge.edgeIndex];
+    const symbolId = edgeSymbols[edge.edgeIndex];
     const img = images.get(symbolId);
     const symbol = theme.symbols[symbolId];
     if (!img) continue;
@@ -150,14 +184,33 @@ function renderCardToDataUrl(
     ctx.drawImage(img, -imageSize / 2, imageDist - imageSize / 2, imageSize, imageSize);
 
     if (symbol) {
+      const commonLines = wrapWedgeLabel(symbol.name);
+      const latinLines = wrapWedgeLabel(symbol.latinName);
+
+      // Left dashed divider: Common name (Plus Jakarta Sans 400 upright, wraps into corner)
       ctx.save();
-      ctx.translate(labelX, labelY);
+      ctx.translate(leftLabelX, leftLabelY);
       ctx.rotate((-60 * Math.PI) / 180);
-      ctx.font = `500 ${labelFontPx.toFixed(2)}px "Plus Jakarta Sans", "Helvetica Neue", Arial, sans-serif`;
-      ctx.fillStyle = '#44403C';
+      ctx.font = `400 ${labelFontPx.toFixed(2)}px "Plus Jakarta Sans", "Helvetica Neue", Arial, sans-serif`;
+      ctx.fillStyle = labelColor;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'alphabetic';
-      ctx.fillText(symbol.name, 0, 0);
+      commonLines.forEach((line, lineIdx) => {
+        ctx.fillText(line, lineIdx * labelLine2InsetPx, lineIdx * labelLineHeightPx);
+      });
+      ctx.restore();
+
+      // Right dashed divider: Latin scientific name (exact same font/weight/size, italic)
+      ctx.save();
+      ctx.translate(rightLabelX, rightLabelY);
+      ctx.rotate((60 * Math.PI) / 180);
+      ctx.font = `italic 400 ${labelFontPx.toFixed(2)}px "Plus Jakarta Sans", "Helvetica Neue", Arial, sans-serif`;
+      ctx.fillStyle = labelColor;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'alphabetic';
+      latinLines.forEach((line, lineIdx) => {
+        ctx.fillText(line, -lineIdx * labelLine2InsetPx, lineIdx * labelLineHeightPx);
+      });
       ctx.restore();
     }
 
@@ -170,69 +223,14 @@ function renderCardToDataUrl(
   ctx.beginPath();
   centerVerts.forEach((v, idx) => (idx === 0 ? ctx.moveTo(v.x, v.y) : ctx.lineTo(v.x, v.y)));
   ctx.closePath();
-  ctx.fillStyle = theme.cardBackground;
+  ctx.fillStyle = bgColor;
   ctx.fill();
-  ctx.strokeStyle = theme.wedgeDividerColor;
+  ctx.strokeStyle = dividerColor;
   ctx.lineWidth = 3.2;
   ctx.setLineDash([8, 8]);
   ctx.lineJoin = 'round';
   ctx.stroke();
   ctx.restore();
-
-  ctx.restore();
-  return canvas.toDataURL('image/png');
-}
-
-/**
- * Renders the theme's full-bleed pattern card back (autumn leaf ground) framed inside
- * a clean neutral hexagonal border with no text or monogram.
- */
-function renderCardBackToDataUrl(theme: CardTheme, backImage: HTMLImageElement): string {
-  const R = 360;
-  const width = Math.round(2 * R);
-  const height = Math.round(Math.sqrt(3) * R);
-  const cx = width / 2;
-  const cy = height / 2;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas 2D context unavailable');
-
-  const outerVerts = getFlatTopHexVertices(R, cx, cy);
-  const innerVerts = getFlatTopHexVertices(R * 0.89, cx, cy);
-
-  // Fill outer hexagon with the clean neutral border color
-  ctx.save();
-  ctx.beginPath();
-  outerVerts.forEach((v, idx) => (idx === 0 ? ctx.moveTo(v.x, v.y) : ctx.lineTo(v.x, v.y)));
-  ctx.closePath();
-  ctx.fillStyle = theme.cardBackBorderColor;
-  ctx.fill();
-  ctx.clip();
-
-  // Clip inner hexagon and draw the botanical autumn leaf ground pattern
-  ctx.save();
-  ctx.beginPath();
-  innerVerts.forEach((v, idx) => (idx === 0 ? ctx.moveTo(v.x, v.y) : ctx.lineTo(v.x, v.y)));
-  ctx.closePath();
-  ctx.clip();
-
-  const imgAspect = backImage.width / Math.max(1, backImage.height);
-  const drawSize = R * 2;
-  const drawW = imgAspect >= 1 ? drawSize * imgAspect : drawSize;
-  const drawH = imgAspect >= 1 ? drawSize : drawSize / imgAspect;
-  ctx.drawImage(backImage, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
-  ctx.restore();
-
-  // Crisp neutral inner hairline framing the leaf pattern inside the dark border
-  ctx.beginPath();
-  innerVerts.forEach((v, idx) => (idx === 0 ? ctx.moveTo(v.x, v.y) : ctx.lineTo(v.x, v.y)));
-  ctx.closePath();
-  ctx.strokeStyle = theme.cardBackInnerStrokeColor;
-  ctx.lineWidth = 4;
-  ctx.stroke();
 
   ctx.restore();
   return canvas.toDataURL('image/png');
@@ -296,6 +294,7 @@ function drawVectorTokenEmblem(
   r: number,
   colorHex: string,
   fillHex: string,
+  rotate180 = false,
 ) {
   const [cr, cg, cb] = hexToRgb(colorHex);
   doc.setFillColor(cr, cg, cb);
@@ -333,17 +332,20 @@ function drawVectorTokenEmblem(
     doc.setFillColor(fr, fg, fb);
     doc.circle(cx, cy, r * 0.12, 'F');
   } else if (emblem === 'acorn') {
-    // Cap + stem + pointed acorn nut
-    doc.roundedRect(cx - r * 0.34, cy - r * 0.28, r * 0.68, r * 0.22, r * 0.08, r * 0.08, 'F');
-    doc.rect(cx - r * 0.05, cy - r * 0.42, r * 0.1, r * 0.18, 'F');
+    // Cap + stem + pointed acorn nut (vertically flipped around cy when rotated 180°)
+    const dir = rotate180 ? -1 : 1;
+    const capY = rotate180 ? cy + r * 0.06 : cy - r * 0.28;
+    const stemY = rotate180 ? cy + r * 0.24 : cy - r * 0.42;
+    doc.roundedRect(cx - r * 0.34, capY, r * 0.68, r * 0.22, r * 0.08, r * 0.08, 'F');
+    doc.rect(cx - r * 0.05, stemY, r * 0.1, r * 0.18, 'F');
     drawVectorPolygon(
       doc,
       [
-        { x: cx - r * 0.27, y: cy - r * 0.03 },
-        { x: cx + r * 0.27, y: cy - r * 0.03 },
-        { x: cx + r * 0.24, y: cy + r * 0.22 },
-        { x: cx, y: cy + r * 0.42 },
-        { x: cx - r * 0.24, y: cy + r * 0.22 },
+        { x: cx - r * 0.27, y: cy - dir * r * 0.03 },
+        { x: cx + r * 0.27, y: cy - dir * r * 0.03 },
+        { x: cx + r * 0.24, y: cy + dir * r * 0.22 },
+        { x: cx, y: cy + dir * r * 0.42 },
+        { x: cx - r * 0.24, y: cy + dir * r * 0.22 },
       ],
       'F',
     );
@@ -589,27 +591,27 @@ function drawCoverPage(
 
   // Top Title Lockup
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.4);
+  doc.setFontSize(7.2);
   doc.setTextColor(120, 113, 108);
   doc.text(
-    `${deckCount} HEXAGONAL CARDS  ·  8 OFFICIAL GAME MODES`,
+    `${deckCount} DOUBLE-SIDED HEX CARDS  ·  12 GAME MODES`,
     centerX,
-    isLetter ? 20.5 : 21.5,
+    isLetter ? 20.0 : 21.0,
     { align: 'center' },
   );
 
   doc.setFont('times', 'bold');
-  doc.setFontSize(isLetter ? 31.5 : 34);
+  doc.setFontSize(isLetter ? 30.5 : 33);
   doc.setTextColor(23, 59, 43);
-  doc.text('H E X A R I U M', centerX, isLetter ? 33.5 : 35.5, { align: 'center' });
+  doc.text('H E X A R I U M', centerX, isLetter ? 32.5 : 34.5, { align: 'center' });
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.2);
+  doc.setFontSize(9.0);
   doc.setTextColor(87, 83, 78);
-  doc.text(GAME_TAGLINE, centerX, isLetter ? 39.5 : 42.0, { align: 'center' });
+  doc.text(GAME_TAGLINE, centerX, isLetter ? 38.2 : 40.8, { align: 'center' });
 
   // Thin gold-ochre geometric divider with center diamond
-  const ruleY = isLetter ? 43.2 : 46.0;
+  const ruleY = isLetter ? 41.8 : 44.6;
   const ruleHalfW = 46;
   doc.setDrawColor(196, 132, 29);
   doc.setLineWidth(0.28);
@@ -627,10 +629,10 @@ function drawCoverPage(
   );
 
   // Centerpiece Floral Hexarium Illustration (4:3)
-  const artW = isLetter ? 116 : 132;
+  const artW = isLetter ? 104 : 118;
   const artH = artW * 0.75;
   const artX = (paperW - artW) / 2;
-  const artY = isLetter ? 46.2 : 49.0;
+  const artY = isLetter ? 44.2 : 47.2;
 
   if (coverImage) {
     const coverDataUrl = imageToJpegDataUrl(coverImage, 1500);
@@ -638,21 +640,21 @@ function drawCoverPage(
   }
 
   // Overall Tabletop Specs Strip (with Players & Clock icons)
-  const specY = artY + artH + (isLetter ? 5.2 : 6.2);
-  const specIconSize = 2.9;
+  const specY = artY + artH + (isLetter ? 4.8 : 5.6);
+  const specIconSize = 2.8;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.2);
+  doc.setFontSize(8.0);
   const playersTxt = '1–6 Players';
   const timeTxt = '10–30 min';
-  const deckTxt = `${deckCount} Cards & 88 Tokens`;
+  const deckTxt = `${deckCount} Double-Sided Cards & 88 Tokens`;
   const playersW = doc.getTextWidth(playersTxt);
   const timeW = doc.getTextWidth(timeTxt);
   const deckW = doc.getTextWidth(deckTxt);
-  const gap = 8.5;
+  const gap = 8.0;
   const totalSpecW = specIconSize + 1.5 + playersW + gap + specIconSize + 1.5 + timeW + gap + deckW;
   let sx = centerX - totalSpecW / 2;
 
-  drawPdfPlayersIcon(doc, sx, specY - 2.4, specIconSize);
+  drawPdfPlayersIcon(doc, sx, specY - 2.3, specIconSize);
   doc.setTextColor(28, 25, 23);
   doc.text(playersTxt, sx + specIconSize + 1.5, specY);
   sx += specIconSize + 1.5 + playersW + gap / 2;
@@ -661,7 +663,7 @@ function drawCoverPage(
   doc.text('·', sx, specY, { align: 'center' });
   sx += gap / 2;
 
-  drawPdfClockIcon(doc, sx, specY - 2.4, specIconSize);
+  drawPdfClockIcon(doc, sx, specY - 2.3, specIconSize);
   doc.setTextColor(28, 25, 23);
   doc.text(timeTxt, sx + specIconSize + 1.5, specY);
   sx += specIconSize + 1.5 + timeW + gap / 2;
@@ -674,14 +676,14 @@ function drawCoverPage(
   doc.setTextColor(87, 83, 78);
   doc.text(deckTxt, sx, specY);
 
-  // 8-Game Directory Panel
-  const boxX = innerM + 7;
-  const boxW = paperW - (innerM + 7) * 2;
-  const padX = 5.5;
-  const panelY = specY + (isLetter ? 5.5 : 6.5);
-  const rowH = isLetter ? 16.5 : 18.2;
-  const headerH = 12.2;
-  const panelH = headerH + rowH * 4 + 4.5;
+  // 12-Game Directory Panel (2 Columns × 6 Rows)
+  const boxX = innerM + 6.5;
+  const boxW = paperW - (innerM + 6.5) * 2;
+  const padX = 5.0;
+  const panelY = specY + (isLetter ? 4.8 : 5.6);
+  const rowH = isLetter ? 13.6 : 14.8;
+  const headerH = 10.6;
+  const panelH = headerH + rowH * 6 + 3.4;
 
   doc.setFillColor(245, 241, 231);
   doc.setDrawColor(214, 209, 196);
@@ -689,70 +691,76 @@ function drawCoverPage(
   doc.roundedRect(boxX, panelY, boxW, panelH, 1.8, 1.8, 'FD');
 
   // Panel Header
-  const headerBaselineY = panelY + 6.4;
+  const headerBaselineY = panelY + 5.8;
   doc.setFont('times', 'bold');
-  doc.setFontSize(10.5);
+  doc.setFontSize(10.0);
   doc.setTextColor(23, 59, 43);
-  doc.text('Included Game Modes', boxX + padX, headerBaselineY);
+  doc.text('Included Game Modes (12)', boxX + padX, headerBaselineY);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.2);
+  doc.setFontSize(6.8);
   doc.setTextColor(120, 113, 108);
-  doc.text('8 Tabletop Modes', boxX + boxW - padX, headerBaselineY, { align: 'right' });
+  doc.text('01–08 Classic Bloom  ·  09–12 Botanical Foliage', boxX + boxW - padX, headerBaselineY, {
+    align: 'right',
+  });
 
   doc.setDrawColor(214, 209, 196);
   doc.setLineWidth(0.24);
-  doc.line(boxX + padX, panelY + 8.8, boxX + boxW - padX, panelY + 8.8);
+  doc.line(boxX + padX, panelY + 8.0, boxX + boxW - padX, panelY + 8.0);
 
-  // 2 Columns × 4 Rows for all 8 games
-  const colGap = 7;
+  // 2 Columns × 6 Rows for all 12 games
+  const colGap = 6.5;
   const colW = (boxW - padX * 2 - colGap) / 2;
-  const smallIcon = 2.35;
+  const smallIcon = 2.15;
 
   ALL_GAME_CATALOG.forEach((game, idx) => {
-    const col = idx < 4 ? 0 : 1;
-    const row = idx % 4;
+    const col = idx < 6 ? 0 : 1;
+    const row = idx % 6;
     const gx = boxX + padX + col * (colW + colGap);
-    const gy = panelY + headerH + row * rowH + 3.2;
+    const gy = panelY + headerH + row * rowH + 2.6;
 
-    // Subtle row separator under rows 0..2
-    if (row < 3) {
+    // Subtle row separator under rows 0..4
+    if (row < 5) {
       doc.setDrawColor(228, 223, 211);
-      doc.setLineWidth(0.16);
-      doc.line(gx, gy + rowH - 4.4, gx + colW, gy + rowH - 4.4);
+      doc.setLineWidth(0.15);
+      doc.line(gx, gy + rowH - 3.6, gx + colW, gy + rowH - 3.6);
     }
 
     // Number + Title
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.4);
-    doc.setTextColor(23, 59, 43);
+    doc.setFontSize(7.1);
+    if (game.edition === 'botanical') {
+      doc.setTextColor(154, 99, 18);
+    } else {
+      doc.setTextColor(23, 59, 43);
+    }
     doc.text(game.number, gx, gy);
 
     doc.setFont('times', 'bold');
-    doc.setFontSize(9.4);
+    doc.setFontSize(8.8);
     doc.setTextColor(28, 25, 23);
-    doc.text(game.title, gx + 5.6, gy);
+    doc.text(game.title, gx + 5.2, gy);
 
     // Second line: [PlayersIcon] players   [ClockIcon] estimatedTime
-    const metaY = gy + 4.9;
-    let mx = gx + 5.6;
-    drawPdfPlayersIcon(doc, mx, metaY - 1.95, smallIcon);
+    const metaY = gy + 4.2;
+    let mx = gx + 5.2;
+    drawPdfPlayersIcon(doc, mx, metaY - 1.75, smallIcon);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.2);
+    doc.setFontSize(6.8);
     doc.setTextColor(87, 83, 78);
-    doc.text(game.players, mx + smallIcon + 1.1, metaY);
-    mx += smallIcon + 1.1 + doc.getTextWidth(game.players) + 4.2;
+    doc.text(game.players, mx + smallIcon + 1.0, metaY);
+    mx += smallIcon + 1.0 + doc.getTextWidth(game.players) + 3.8;
 
-    drawPdfClockIcon(doc, mx, metaY - 1.95, smallIcon);
-    doc.text(game.estimatedTime, mx + smallIcon + 1.1, metaY);
+    drawPdfClockIcon(doc, mx, metaY - 1.75, smallIcon);
+    doc.text(game.estimatedTime, mx + smallIcon + 1.0, metaY);
   });
 
   // Creator attribution centered below directory panel
-  const creditY = Math.min(paperH - innerM - 6.5, panelY + panelH + (isLetter ? 9.5 : 11.5));
+  const creditY = Math.min(paperH - innerM - 5.5, panelY + panelH + (isLetter ? 8.2 : 10.2));
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.6);
   doc.setTextColor(120, 113, 108);
-  const byPrefix = 'Created by ';
+  const byPrefix = 'A game by ';
   const byPrefixW = doc.getTextWidth(byPrefix);
   doc.setFont('times', 'bold');
   doc.setFontSize(10.2);
@@ -786,9 +794,11 @@ function appendTokensSheetPage(
   showCutMarks: boolean,
   addNewPage: boolean,
   mirrored = false,
+  backFlipMode: BackFlipMode = 'long-edge',
 ) {
   if (addNewPage) doc.addPage();
   const layout = buildTokenSheetLayout(paper, marginMm);
+  const isShortEdgeBack = mirrored && backFlipMode === 'short-edge';
 
   // Subtle sheet header
   doc.setFont('helvetica', 'normal');
@@ -796,7 +806,9 @@ function appendTokensSheetPage(
   doc.setTextColor(120, 113, 108);
   doc.text(
     mirrored
-      ? 'Hexarium · Game Tokens Backs (88 Hex Tokens)'
+      ? isShortEdgeBack
+        ? 'Hexarium · Game Tokens Backs (180° Flipped · 88 Hex Tokens)'
+        : 'Hexarium · Game Tokens Backs (88 Hex Tokens)'
       : 'Hexarium · Game Tokens Sheet (88 Hex Tokens)',
     marginMm,
     7.2,
@@ -818,10 +830,12 @@ function appendTokensSheetPage(
     }
   }
 
-  // Draw all 88 hexagonal tokens in crisp vector geometry (horizontally mirrored on back)
+  // Draw all 88 hexagonal tokens in crisp vector geometry (mapped for short-edge or long-edge back alignment)
   for (const t of layout.tokens) {
-    const cx = mirrored ? paper.widthMm - t.cx : t.cx;
-    const cy = t.cy;
+    const mapped = mirrored
+      ? mapFrontPointToBack(t.cx, t.cy, paper, backFlipMode)
+      : { cx: t.cx, cy: t.cy, rotate180: false };
+    const { cx, cy, rotate180 } = mapped;
     const outer = getFlatTopHexVertices(t.radius, cx, cy);
     const inner = getFlatTopHexVertices(t.radius * 0.84, cx, cy);
 
@@ -837,7 +851,7 @@ function appendTokensSheetPage(
     drawVectorPolygon(doc, inner, 'S');
 
     if (t.emblem !== 'none') {
-      drawVectorTokenEmblem(doc, t.emblem, cx, cy, t.radius, t.textColor, t.fillColor);
+      drawVectorTokenEmblem(doc, t.emblem, cx, cy, t.radius, t.textColor, t.fillColor, rotate180);
     }
 
     const [tr, tg, tb] = hexToRgb(t.textColor);
@@ -849,14 +863,34 @@ function appendTokensSheetPage(
       const yOffset = t.sublabel
         ? -(t.category === 'special' ? t.radius * 0.11 : t.radius * 0.08)
         : 0.2;
-      doc.text(t.label, cx, cy + yOffset, { align: 'center', baseline: 'middle' });
+      if (rotate180) {
+        const textW = doc.getTextWidth(t.label);
+        const capHalfMm = labelFontPt * 0.35278 * 0.35;
+        doc.text(t.label, cx + textW / 2, cy - yOffset - capHalfMm, {
+          align: 'left',
+          baseline: 'alphabetic',
+          angle: 180,
+        });
+      } else {
+        doc.text(t.label, cx, cy + yOffset, { align: 'center', baseline: 'middle' });
+      }
     }
     if (t.sublabel) {
       doc.setFont('helvetica', 'bold');
       const subFontPt = t.category === 'special' ? t.radius * 0.46 : t.radius * 0.56;
       doc.setFontSize(subFontPt);
       const subOffset = t.category === 'special' ? t.radius * 0.25 : t.radius * 0.34;
-      doc.text(t.sublabel, cx, cy + subOffset, { align: 'center', baseline: 'middle' });
+      if (rotate180) {
+        const textW = doc.getTextWidth(t.sublabel);
+        const capHalfMm = subFontPt * 0.35278 * 0.35;
+        doc.text(t.sublabel, cx + textW / 2, cy - subOffset - capHalfMm, {
+          align: 'left',
+          baseline: 'alphabetic',
+          angle: 180,
+        });
+      } else {
+        doc.text(t.sublabel, cx, cy + subOffset, { align: 'center', baseline: 'middle' });
+      }
     }
 
     if (showCutMarks) {
@@ -923,6 +957,7 @@ const PDF_DIAGRAM_HEX_STYLE: Record<
   { fill: string; stroke: string; strokeWidth: number; dashed?: boolean; textColor: string }
 > = {
   card: { fill: '#F5F1E7', stroke: '#3B443E', strokeWidth: 0.34, textColor: '#1C1917' },
+  foliage: { fill: '#E5DAC4', stroke: '#7A6E5B', strokeWidth: 0.36, textColor: '#4B4234' },
   active: { fill: '#DCECE2', stroke: '#173B2B', strokeWidth: 0.48, textColor: '#173B2B' },
   terracottaCard: { fill: '#F7E7E0', stroke: '#B44B2F', strokeWidth: 0.44, textColor: '#8B2E2B' },
   empty: { fill: '#FAF8F4', stroke: '#8C857B', strokeWidth: 0.32, dashed: true, textColor: '#78716C' },
@@ -1422,10 +1457,38 @@ function appendRulebookPages(
   renderModeWithDiagramAndNotes(margin, 36, ADDITIONAL_GAME_MODES[4], false);
   renderModeWithDiagramAndNotes(rightX, 36, ADDITIONAL_GAME_MODES[5], false);
   drawRulebookFooter(doc, paperW, paperH, margin);
+
+  // --- RULEBOOK PAGE 5: Games 09–10 (Botanical Foliage Modes: Herbarium Match & Canopy & Understory) ---
+  doc.addPage();
+  drawRulebookHeader(
+    doc,
+    'Hexarium',
+    'Herbarium Match · Canopy & Understory',
+    `Rulebook · Page 5 of ${RULEBOOK_PAGE_COUNT}`,
+    paperW,
+    margin,
+  );
+  renderModeWithDiagramAndNotes(margin, 36, ADDITIONAL_GAME_MODES[6], false);
+  renderModeWithDiagramAndNotes(rightX, 36, ADDITIONAL_GAME_MODES[7], false);
+  drawRulebookFooter(doc, paperW, paperH, margin);
+
+  // --- RULEBOOK PAGE 6: Games 11–12 (Botanical Foliage Modes: Field Botanist’s Sprint & Seasonal Harvest) ---
+  doc.addPage();
+  drawRulebookHeader(
+    doc,
+    'Hexarium',
+    'Field Botanist’s Sprint · Seasonal Harvest',
+    `Rulebook · Page 6 of ${RULEBOOK_PAGE_COUNT}`,
+    paperW,
+    margin,
+  );
+  renderModeWithDiagramAndNotes(margin, 36, ADDITIONAL_GAME_MODES[8], false);
+  renderModeWithDiagramAndNotes(rightX, 36, ADDITIONAL_GAME_MODES[9], false);
+  drawRulebookFooter(doc, paperW, paperH, margin);
 }
 
 /**
- * Generates and downloads a standalone printable 4-page PDF rulebook (A4 or US Letter).
+ * Generates and downloads a standalone printable 6-page PDF rulebook (A4 or US Letter).
  */
 export function exportRulesToPdf(
   deckCount: number,
@@ -1453,17 +1516,22 @@ export async function exportDeckToPdf(
   config: PrintConfig,
   onProgress?: (percent: number, status: string) => void,
 ): Promise<string> {
-  onProgress?.(4, 'Loading botanical illustrations & cover art…');
+  onProgress?.(4, 'Loading bloom & foliage botanical illustrations…');
 
-  const imageMap = new Map<number, HTMLImageElement>();
-  const [coverImage, backImage] = await Promise.all([
+  const flowerImageMap = new Map<number, HTMLImageElement>();
+  const leafImageMap = new Map<number, HTMLImageElement>();
+
+  const [coverImage] = await Promise.all([
     config.includeCoverPage
       ? loadImage(hexariumCoverArtUrl).catch(() => null)
       : Promise.resolve(null),
-    config.includeCardBacks ? loadImage(theme.cardBackImageUrl) : Promise.resolve(null),
     ...theme.symbols.map(async (sym) => {
-      const img = await loadImage(sym.imageUrl);
-      imageMap.set(sym.id, img);
+      const flowerImg = await loadImage(sym.imageUrl);
+      flowerImageMap.set(sym.id, flowerImg);
+      if (config.includeCardBacks) {
+        const leafImg = await loadImage(sym.leafImageUrl);
+        leafImageMap.set(sym.id, leafImg);
+      }
     }),
   ]);
 
@@ -1479,14 +1547,14 @@ export async function exportDeckToPdf(
 
   const hexW = config.cardDiameterMm;
   const hexH = (Math.sqrt(3) * config.cardDiameterMm) / 2;
-  const cachedBackDataUrl = backImage ? renderCardBackToDataUrl(theme, backImage) : null;
 
   let isFirstPdfPage = true;
-  let renderedCards = 0;
+  const totalCardFaces = deck.length * (config.includeCardBacks ? 2 : 1);
+  let renderedFaces = 0;
 
   for (const pageDesc of plan.pages) {
     if (pageDesc.kind === 'rules') {
-      // appendRulebookPages outputs all 4 rulebook pages at once when rulePage === 1
+      // appendRulebookPages outputs all 6 rulebook pages at once when rulePage === 1
       if (pageDesc.rulePage === 1) {
         onProgress?.(96, `Adding ${RULEBOOK_PAGE_COUNT}-page printable rulebook…`);
         appendRulebookPages(
@@ -1513,7 +1581,7 @@ export async function exportDeckToPdf(
     }
 
     if (pageDesc.kind === 'cover') {
-      onProgress?.(9, 'Rendering floral cover page & 8-game directory…');
+      onProgress?.(9, 'Rendering floral cover page & 12-game directory…');
       drawCoverPage(doc, paper, config, deck.length, coverImage);
       continue;
     }
@@ -1538,7 +1606,7 @@ export async function exportDeckToPdf(
         const slot = slotsPerPage[slotIdx];
         if (!card || !slot) continue;
 
-        const dataUrl = renderCardToDataUrl(card, theme, imageMap, config);
+        const dataUrl = renderCardToDataUrl(card, theme, flowerImageMap, config, 'front');
         doc.addImage(
           dataUrl,
           'PNG',
@@ -1551,40 +1619,54 @@ export async function exportDeckToPdf(
         );
         drawVectorHexOutline(doc, slot.cx, slot.cy, slot.radius, config.showCutMarks);
 
-        renderedCards += 1;
-        const pct = Math.min(88, 10 + Math.round((renderedCards / deck.length) * 76));
-        onProgress?.(pct, `Rendering card ${renderedCards} of ${deck.length}…`);
+        renderedFaces += 1;
+        const pct = Math.min(89, 10 + Math.round((renderedFaces / totalCardFaces) * 78));
+        onProgress?.(pct, `Rendering bloom front ${card.cardNumber} of ${deck.length}…`);
       }
       continue;
     }
 
-    if (pageDesc.kind === 'card-back' && cachedBackDataUrl) {
+    if (pageDesc.kind === 'card-back') {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.5);
       doc.setTextColor(120, 113, 108);
       doc.text(
-        pageDesc.sheetIndex !== null
-          ? `Hexarium · Card Backs Sheet ${pageDesc.sheetIndex + 1} of ${cardPages}`
-          : 'Hexarium · Card Backs',
+        config.backFlipMode === 'short-edge'
+          ? `Hexarium · Card Backs Sheet ${pageDesc.sheetIndex + 1} of ${cardPages} (180° Flipped) · ${config.cardDiameterMm} mm`
+          : `Hexarium · Card Backs Sheet ${pageDesc.sheetIndex + 1} of ${cardPages} · ${config.cardDiameterMm} mm`,
         plan.marginMm,
         7.2,
       );
 
-      const slotsToDraw = slotsPerPage.slice(0, pageDesc.slotCount);
-      for (const slot of slotsToDraw) {
-        // Mirror horizontally for double-sided long-edge duplex alignment
-        const mirroredCx = paper.widthMm - slot.cx;
+      for (let slotIdx = 0; slotIdx < pageDesc.cardCount; slotIdx++) {
+        const card = deck[pageDesc.cardStartIndex + slotIdx];
+        const slot = slotsPerPage[slotIdx];
+        if (!card || !slot) continue;
+
+        const mapped = mapFrontPointToBack(slot.cx, slot.cy, paper, config.backFlipMode);
+        const dataUrl = renderCardToDataUrl(
+          card,
+          theme,
+          leafImageMap,
+          config,
+          'back',
+          mapped.rotate180,
+        );
         doc.addImage(
-          cachedBackDataUrl,
+          dataUrl,
           'PNG',
-          mirroredCx - hexW / 2,
-          slot.cy - hexH / 2,
+          mapped.cx - hexW / 2,
+          mapped.cy - hexH / 2,
           hexW,
           hexH,
           undefined,
           'FAST',
         );
-        drawVectorHexOutline(doc, mirroredCx, slot.cy, slot.radius, config.showCutMarks);
+        drawVectorHexOutline(doc, mapped.cx, mapped.cy, slot.radius, config.showCutMarks);
+
+        renderedFaces += 1;
+        const pct = Math.min(89, 10 + Math.round((renderedFaces / totalCardFaces) * 78));
+        onProgress?.(pct, `Rendering foliage back ${card.cardNumber} of ${deck.length}…`);
       }
       continue;
     }
@@ -1596,13 +1678,26 @@ export async function exportDeckToPdf(
     }
 
     if (pageDesc.kind === 'tokens-back') {
-      onProgress?.(94, 'Adding mirrored 88-token game sheet (back)…');
-      appendTokensSheetPage(doc, paper, plan.marginMm, config.showCutMarks, false, true);
+      onProgress?.(94, 'Adding aligned 88-token game sheet (back)…');
+      appendTokensSheetPage(
+        doc,
+        paper,
+        plan.marginMm,
+        config.showCutMarks,
+        false,
+        true,
+        config.backFlipMode,
+      );
     }
   }
 
-  const modeSuffix = config.interleaveBacksForDuplex ? '-duplex' : '';
-  const filename = `hexarium-${theme.id}-${deck.length}cards-${config.paperSize}${modeSuffix}.pdf`;
+  const langSuffix = config.plantLanguage === 'ro' ? '-ro' : '';
+  const modeSuffix = config.interleaveBacksForDuplex
+    ? '-duplex'
+    : config.backFlipMode === 'short-edge'
+      ? '-same-pos-flip'
+      : '';
+  const filename = `hexarium-${theme.id}-${deck.length}cards-${config.paperSize}${langSuffix}${modeSuffix}.pdf`;
   onProgress?.(100, `Saving ${filename}…`);
   doc.save(filename);
   return filename;

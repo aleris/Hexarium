@@ -1,9 +1,22 @@
 import { HEX_EDGES_GEOMETRY } from './deckMath';
 
-export type GameDiagramId = '01' | '02' | '03' | '04' | '05' | '06' | '07' | '08';
+export type GameDiagramId =
+  | '01'
+  | '02'
+  | '03'
+  | '04'
+  | '05'
+  | '06'
+  | '07'
+  | '08'
+  | '09'
+  | '10'
+  | '11'
+  | '12';
 
 export type DiagramHexKind =
   | 'card'
+  | 'foliage'
   | 'active'
   | 'empty'
   | 'emptyAlert'
@@ -625,6 +638,194 @@ function buildGame08Diagram(): GameDiagramSpec {
   };
 }
 
+function buildGame09Diagram(): GameDiagramSpec {
+  const ox = 56;
+  const oy = 46;
+  const r = 19;
+  const h = (q: number, row: number, kind: DiagramHexKind, label?: string, sublabel?: string): DiagramHex => {
+    const p = axialToXY(ox, oy, r, q, row);
+    return { cx: p.x, cy: p.y, r, kind, label, sublabel, showWedges: true };
+  };
+
+  return {
+    id: '09',
+    title: 'Game 09 · Cross-Face Bloom & Foliage Bridge',
+    caption:
+      'Every touching edge matches by species and at least 1 edge bridges Bloom to Foliage (+1 bonus for 2+ Cross-Face Bridges and +1 for Latin genus).',
+    ariaLabel:
+      'Herbarium Match diagram showing white Bloom and parchment Foliage hexagons joined across matching flower-to-leaf cross-face seams.',
+    width: DIAGRAM_WIDTH,
+    height: DIAGRAM_HEIGHT,
+    hexes: [
+      h(0, 0, 'card', 'BLOOM', 'Front'),
+      h(1, 0, 'foliage', 'LEAF', 'Back'),
+      h(0, 1, 'foliage', 'LEAF', 'Back'),
+      h(1, 1, 'active', 'BLOOM', '+5 pts'),
+    ],
+    seams: [
+      buildSeamOnEdge(ox, oy, r, 0, 0, 2, 'secondary', true),
+      buildSeamOnEdge(ox, oy, r, 0, 0, 3, 'secondary', true),
+      buildSeamOnEdge(ox, oy, r, 1, 0, 4, 'dashed'),
+      buildSeamOnEdge(ox, oy, r, 1, 1, 0, 'primary', true),
+      buildSeamOnEdge(ox, oy, r, 1, 1, 5, 'primary', true),
+    ],
+    tokens: [
+      { cx: 164, cy: 76, r: 9.5, fill: '#B57B26', stroke: '#F0D8A8', textColor: '#FDF8F2', label: '+5' },
+      { cx: 214, cy: 76, r: 9.5, fill: '#173B2B', stroke: '#A7C4B5', textColor: '#F7F5F0', label: '+1' },
+    ],
+    arrows: [],
+    texts: [
+      { x: 146, y: 24, text: 'Cross-Face Bridge Rule', size: 7.3, color: '#173B2B', bold: true, align: 'start' },
+      { x: 146, y: 37, text: 'At least 1 Bloom <-> Leaf seam', size: 6.0, color: '#44403C', align: 'start' },
+      { x: 146, y: 49, text: 'All touching edges match species', size: 6.0, color: '#57534E', align: 'start' },
+      { x: 164, y: 95, text: '2-bridge', size: 5.8, color: '#8A5A12', bold: true, align: 'middle' },
+      { x: 214, y: 95, text: 'Latin +1', size: 5.8, color: '#173B2B', bold: true, align: 'middle' },
+    ],
+  };
+}
+
+function buildGame10Diagram(): GameDiagramSpec {
+  const r = 13.5;
+  const leftOx = 64;
+  const leftOy = 58;
+  const rightOx = 196;
+  const rightOy = 58;
+
+  const lh = (q: number, row: number, kind: DiagramHexKind, label?: string, sublabel?: string): DiagramHex => {
+    const p = axialToXY(leftOx, leftOy, r, q, row);
+    return { cx: p.x, cy: p.y, r, kind, label, sublabel, showWedges: true };
+  };
+  const rh = (q: number, row: number, kind: DiagramHexKind, label?: string, sublabel?: string): DiagramHex => {
+    const p = axialToXY(rightOx, rightOy, r, q, row);
+    return { cx: p.x, cy: p.y, r, kind, label, sublabel, showWedges: true };
+  };
+
+  return {
+    id: '10',
+    title: 'Game 10 · 180° Sunbeam Axis & Clean Canopy Flip',
+    caption:
+      'When a Foliage tile sits between 2 directly opposite neighbors (180° apart) with no side neighbors, flip it across that axis into Bloom for +4 pts with zero broken seams.',
+    ariaLabel:
+      'Canopy and Understory diagram showing a foliage tile between directly opposite top and bottom neighbors on the left, then flipped left-to-right into a blooming white tile scoring +4 points with zero broken seams on the right.',
+    width: DIAGRAM_WIDTH,
+    height: DIAGRAM_HEIGHT,
+    dividers: [{ x1: 128, y1: 14, x2: 128, y2: 100 }],
+    hexes: [
+      lh(0, -1, 'foliage', 'LEAF'),
+      lh(0, 0, 'foliage', 'LEAF', '180°'),
+      lh(0, 1, 'foliage', 'LEAF'),
+      rh(0, -1, 'foliage', 'LEAF'),
+      rh(0, 0, 'active', 'BLOOM', '+4 pts'),
+      rh(0, 1, 'foliage', 'LEAF'),
+    ],
+    seams: [
+      buildSeamOnEdge(leftOx, leftOy, r, 0, 0, 0, 'secondary', true),
+      buildSeamOnEdge(leftOx, leftOy, r, 0, 0, 3, 'secondary', true),
+      buildSeamOnEdge(rightOx, rightOy, r, 0, 0, 0, 'primary', true),
+      buildSeamOnEdge(rightOx, rightOy, r, 0, 0, 3, 'primary', true),
+    ],
+    tokens: [],
+    arrows: [
+      { x1: 100, y1: 58, x2: 156, y2: 58, qx: 128, qy: 44, color: '#173B2B' },
+    ],
+    texts: [
+      { x: 64, y: 15, text: '1. 180° Sunbeam Pair', size: 6.8, color: '#5E5343', bold: true, align: 'middle' },
+      { x: 128, y: 38, text: 'AXIS FLIP', size: 6.2, color: '#173B2B', bold: true, align: 'middle' },
+      { x: 196, y: 15, text: '2. Clean Bloom (+4 pts)', size: 6.8, color: '#173B2B', bold: true, align: 'middle' },
+      { x: 64, y: 104, text: 'Top & Bottom only', size: 5.8, color: '#57534E', align: 'middle' },
+      { x: 196, y: 104, text: 'Both seams stay matched', size: 5.8, color: '#173B2B', bold: true, align: 'middle' },
+    ],
+  };
+}
+
+function buildGame11Diagram(): GameDiagramSpec {
+  const ox = 86;
+  const oy = 58;
+  const r = 20;
+  const h = (q: number, row: number, kind: DiagramHexKind, label?: string, sublabel?: string): DiagramHex => {
+    const p = axialToXY(ox, oy, r, q, row);
+    return { cx: p.x, cy: p.y, r, kind, label, sublabel, showWedges: true };
+  };
+
+  return {
+    id: '11',
+    title: 'Game 11 · Foliage-Only Speed Match & Bloom Check',
+    caption:
+      'Race strictly on parchment Foliage backs—shout the species name first, snap matching leaves together, or flip to Bloom front to resolve a challenge.',
+    ariaLabel:
+      'Field Botanist Sprint diagram showing two parchment Foliage hexagons snapping together in real time with a callout to shout the species name first and flip to verify.',
+    width: DIAGRAM_WIDTH,
+    height: DIAGRAM_HEIGHT,
+    hexes: [
+      h(0, 0, 'foliage', 'TABLE', 'Leaves'),
+      h(1, 0, 'active', 'YOURS', 'Leaves'),
+      { cx: 228, cy: 62, r: 17, kind: 'card', label: 'BLOOM', sublabel: 'Verify', showWedges: true },
+    ],
+    seams: [buildSeamOnEdge(ox, oy, r, 0, 0, 2, 'primary', true)],
+    tokens: [],
+    arrows: [
+      { x1: 150, y1: 30, x2: 132, y2: 50, qx: 146, qy: 44, color: '#173B2B' },
+      { x1: 156, y1: 72, x2: 204, y2: 66, qx: 180, qy: 80, color: '#B44B2F', dashed: true },
+    ],
+    texts: [
+      { x: 112, y: 20, text: '1. Shout “Clover!” (or “Trifolium!”)', size: 6.7, color: '#173B2B', bold: true, align: 'middle' },
+      { x: 180, y: 92, text: 'Challenge? Flip!', size: 6.0, color: '#B44B2F', bold: true, align: 'middle' },
+      { x: 228, y: 24, text: 'Instant Check', size: 6.8, color: '#44403C', bold: true, align: 'middle' },
+      { x: 228, y: 35, text: 'Front confirms ID', size: 5.8, color: '#57534E', align: 'middle' },
+      { x: 60, y: 98, text: 'Foliage-only stashes', size: 5.9, color: '#57534E', align: 'middle' },
+    ],
+  };
+}
+
+function buildGame12Diagram(): GameDiagramSpec {
+  const ox = 72;
+  const oy = 56;
+  const r = 16.5;
+  const h = (q: number, row: number, kind: DiagramHexKind, label?: string, sublabel?: string): DiagramHex => {
+    const p = axialToXY(ox, oy, r, q, row);
+    return { cx: p.x, cy: p.y, r, kind, label, sublabel, showWedges: true };
+  };
+
+  return {
+    id: '12',
+    title: 'Game 12 · Spring Foliage Grid & Summer Cascade Bloom',
+    caption:
+      'Plant 15 Foliage tiles in Spring, then spend a species card in Summer to flip a connected cluster of tiles sharing that plant into full Bloom at once.',
+    ariaLabel:
+      'Seasonal Harvest diagram showing a central blooming tile triggering chain-reaction bloom flips across adjacent foliage tiles sharing the same species.',
+    width: DIAGRAM_WIDTH,
+    height: DIAGRAM_HEIGHT,
+    hexes: [
+      h(0, 0, 'active', 'BLOOM', 'Trigger'),
+      h(1, -1, 'card', 'BLOOM', 'Chain'),
+      h(1, 0, 'card', 'BLOOM', 'Chain'),
+      h(-1, 0, 'foliage', 'LEAF'),
+      h(0, 1, 'foliage', 'LEAF'),
+      h(0, -1, 'foliage', 'LEAF'),
+    ],
+    seams: [
+      buildSeamOnEdge(ox, oy, r, 0, 0, 1, 'primary', true),
+      buildSeamOnEdge(ox, oy, r, 0, 0, 2, 'primary', true),
+      buildSeamOnEdge(ox, oy, r, 0, 0, 0, 'secondary'),
+      buildSeamOnEdge(ox, oy, r, 0, 0, 3, 'secondary'),
+      buildSeamOnEdge(ox, oy, r, 0, 0, 5, 'secondary'),
+    ],
+    tokens: [],
+    arrows: [
+      { x1: 136, y1: 38, x2: 112, y2: 43, color: '#173B2B' },
+      { x1: 136, y1: 68, x2: 112, y2: 68, color: '#173B2B' },
+    ],
+    texts: [
+      { x: 146, y: 24, text: 'Summer Cascade Flip', size: 7.3, color: '#173B2B', bold: true, align: 'start' },
+      { x: 146, y: 38, text: 'Discard 1 species card', size: 6.1, color: '#44403C', align: 'start' },
+      { x: 146, y: 51, text: 'Adjacent tiles sharing that', size: 6.0, color: '#57534E', align: 'start' },
+      { x: 146, y: 61, text: 'plant also flip to Bloom!', size: 6.0, color: '#173B2B', bold: true, align: 'start' },
+      { x: 146, y: 80, text: '3+ cascade = recycle 1 card', size: 5.9, color: '#8A5A12', bold: true, align: 'start' },
+      { x: 146, y: 95, text: 'Goal: 12-15 blooming tiles', size: 6.3, color: '#173B2B', bold: true, align: 'start' },
+    ],
+  };
+}
+
 export const GAME_DIAGRAMS: Record<GameDiagramId, GameDiagramSpec> = {
   '01': buildGame01Diagram(),
   '02': buildGame02Diagram(),
@@ -634,6 +835,10 @@ export const GAME_DIAGRAMS: Record<GameDiagramId, GameDiagramSpec> = {
   '06': buildGame06Diagram(),
   '07': buildGame07Diagram(),
   '08': buildGame08Diagram(),
+  '09': buildGame09Diagram(),
+  '10': buildGame10Diagram(),
+  '11': buildGame11Diagram(),
+  '12': buildGame12Diagram(),
 };
 
 export const ALL_GAME_DIAGRAM_IDS: GameDiagramId[] = [
@@ -645,4 +850,9 @@ export const ALL_GAME_DIAGRAM_IDS: GameDiagramId[] = [
   '06',
   '07',
   '08',
+  '09',
+  '10',
+  '11',
+  '12',
 ];
+

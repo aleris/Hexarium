@@ -2,6 +2,8 @@ import { useMemo } from 'react';
 import { getFlatTopHexVertices } from '../lib/deckMath';
 import {
   buildTokenSheetLayout,
+  mapFrontPointToBack,
+  type BackFlipMode,
   type PaperSpec,
   type TokenEmblem,
 } from '../lib/printLayout';
@@ -11,6 +13,7 @@ interface TokenSheetSvgProps {
   marginMm: number;
   showCutMarks: boolean;
   side?: 'front' | 'back';
+  backFlipMode?: BackFlipMode;
 }
 
 function renderTokenEmblem(emblem: TokenEmblem, cx: number, cy: number, r: number, color: string) {
@@ -90,9 +93,11 @@ export function TokenSheetSvg({
   marginMm,
   showCutMarks,
   side = 'front',
+  backFlipMode = 'long-edge',
 }: TokenSheetSvgProps) {
   const layout = useMemo(() => buildTokenSheetLayout(paper, marginMm), [paper, marginMm]);
   const isBack = side === 'back';
+  const isShortEdgeBack = isBack && backFlipMode === 'short-edge';
 
   return (
     <svg
@@ -102,7 +107,9 @@ export function TokenSheetSvg({
       role="img"
       aria-label={
         isBack
-          ? 'Printable game tokens back sheet with 88 horizontally mirrored hex tokens matching the front artwork'
+          ? isShortEdgeBack
+            ? 'Printable game tokens back sheet with 88 hex tokens pre-flipped 180 degrees for same-position manual reload'
+            : 'Printable game tokens back sheet with 88 horizontally mirrored hex tokens matching the front artwork'
           : 'Printable game tokens sheet with 48 player territory tokens, 36 point chits, and 4 special mode markers'
       }
     >
@@ -115,7 +122,9 @@ export function TokenSheetSvg({
         fontFamily="Plus Jakarta Sans, sans-serif"
       >
         {isBack
-          ? 'Hexarium · Game Tokens Backs (88 Hex Tokens)'
+          ? isShortEdgeBack
+            ? 'Hexarium · Game Tokens Backs (180° Flipped · 88 Hex Tokens)'
+            : 'Hexarium · Game Tokens Backs (88 Hex Tokens)'
           : 'Hexarium · Game Tokens Sheet (88 Hex Tokens)'}
       </text>
 
@@ -160,10 +169,12 @@ export function TokenSheetSvg({
           </g>
         ))}
 
-      {/* All 88 hexagonal tokens (horizontally mirrored on back sheet for long-edge duplex alignment) */}
+      {/* All 88 hexagonal tokens (mapped for short-edge 180° reload or long-edge duplex alignment) */}
       {layout.tokens.map((t) => {
-        const cx = isBack ? paper.widthMm - t.cx : t.cx;
-        const cy = t.cy;
+        const mapped = isBack
+          ? mapFrontPointToBack(t.cx, t.cy, paper, backFlipMode)
+          : { cx: t.cx, cy: t.cy, rotate180: false };
+        const { cx, cy, rotate180 } = mapped;
         const outer = getFlatTopHexVertices(t.radius, cx, cy);
         const inner = getFlatTopHexVertices(t.radius * 0.84, cx, cy);
         const outerStr = outer.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
@@ -187,42 +198,44 @@ export function TokenSheetSvg({
               strokeLinejoin="round"
             />
 
-            {t.emblem !== 'none' && renderTokenEmblem(t.emblem, cx, cy, t.radius, t.textColor)}
+            <g transform={rotate180 ? `rotate(180 ${cx.toFixed(2)} ${cy.toFixed(2)})` : undefined}>
+              {t.emblem !== 'none' && renderTokenEmblem(t.emblem, cx, cy, t.radius, t.textColor)}
 
-            {t.label && (
-              <text
-                x={cx}
-                y={
-                  t.sublabel
-                    ? cy - (t.category === 'special' ? t.radius * 0.11 : t.radius * 0.08)
-                    : cy + 0.4
-                }
-                textAnchor="middle"
-                dominantBaseline="central"
-                fill={t.textColor}
-                fontSize={t.category === 'special' ? t.radius * 0.25 : t.radius * 0.56}
-                fontWeight="700"
-                fontFamily="Fraunces, Georgia, serif"
-              >
-                {t.label}
-              </text>
-            )}
+              {t.label && (
+                <text
+                  x={cx}
+                  y={
+                    t.sublabel
+                      ? cy - (t.category === 'special' ? t.radius * 0.11 : t.radius * 0.08)
+                      : cy + 0.4
+                  }
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill={t.textColor}
+                  fontSize={t.category === 'special' ? t.radius * 0.25 : t.radius * 0.56}
+                  fontWeight="700"
+                  fontFamily="Fraunces, Georgia, serif"
+                >
+                  {t.label}
+                </text>
+              )}
 
-            {t.sublabel && (
-              <text
-                x={cx}
-                y={cy + (t.category === 'special' ? t.radius * 0.25 : t.radius * 0.34)}
-                textAnchor="middle"
-                dominantBaseline="central"
-                fill={t.textColor}
-                fillOpacity={0.88}
-                fontSize={t.category === 'special' ? t.radius * 0.17 : t.radius * 0.22}
-                fontWeight="600"
-                fontFamily="Plus Jakarta Sans, sans-serif"
-              >
-                {t.sublabel}
-              </text>
-            )}
+              {t.sublabel && (
+                <text
+                  x={cx}
+                  y={cy + (t.category === 'special' ? t.radius * 0.25 : t.radius * 0.34)}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill={t.textColor}
+                  fillOpacity={0.88}
+                  fontSize={t.category === 'special' ? t.radius * 0.17 : t.radius * 0.22}
+                  fontWeight="600"
+                  fontFamily="Plus Jakarta Sans, sans-serif"
+                >
+                  {t.sublabel}
+                </text>
+              )}
+            </g>
 
             {showCutMarks &&
               outer.map((v, vi) => {

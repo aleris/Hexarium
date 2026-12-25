@@ -15,10 +15,16 @@ const HEX_STYLE_MAP: Record<
   { fill: string; stroke: string; strokeWidth: number; dash?: string; textColor: string }
 > = {
   card: {
-    fill: '#F5F1E7',
+    fill: '#FDFCF9',
     stroke: '#3B443E',
     strokeWidth: 1.15,
     textColor: '#1C1917',
+  },
+  foliage: {
+    fill: '#E5DAC4',
+    stroke: '#7A6E5B',
+    strokeWidth: 1.35,
+    textColor: '#4B4234',
   },
   active: {
     fill: '#DCECE2',

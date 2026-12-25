@@ -269,16 +269,31 @@ export function buildDeck(variant: DeckVariantId = 'extended-57'): HexCard[] {
 }
 
 /**
+ * Horizontally mirrors a flat-top hexagon's 6 clockwise edge assignments (flipping left ↔ right
+ * along the Long Edge): Top (0) and Bottom (3) stay fixed while Top-Right (1) ↔ Top-Left (5)
+ * and Bottom-Right (2) ↔ Bottom-Left (4). This guarantees that on a physical double-sided card,
+ * every species' foliage sits directly on the reverse face of that exact same species' flower edge.
+ */
+export function mirrorHexEdgesForBack(edges: readonly number[]): number[] {
+  if (edges.length !== 6) return [...edges];
+  return [edges[0], edges[5], edges[4], edges[3], edges[2], edges[1]];
+}
+
+/**
  * Returns the shared symbols between two cards along with the edge indices on each card.
  */
 export function findSharedSymbols(
   cardA: HexCard,
   cardB: HexCard,
+  faceA: 'front' | 'back' = 'front',
+  faceB: 'front' | 'back' = 'front',
 ): Array<{ symbolId: number; edgeA: number; edgeB: number }> {
+  const edgesA = faceA === 'back' ? mirrorHexEdgesForBack(cardA.edges) : cardA.edges;
+  const edgesB = faceB === 'back' ? mirrorHexEdgesForBack(cardB.edges) : cardB.edges;
   const matches: Array<{ symbolId: number; edgeA: number; edgeB: number }> = [];
-  for (let i = 0; i < cardA.edges.length; i++) {
-    const sym = cardA.edges[i];
-    const j = cardB.edges.indexOf(sym);
+  for (let i = 0; i < edgesA.length; i++) {
+    const sym = edgesA[i];
+    const j = edgesB.indexOf(sym);
     if (j !== -1) {
       matches.push({ symbolId: sym, edgeA: i, edgeB: j });
     }
@@ -412,3 +427,56 @@ export function computeDealBreakdown(
     totalUsed: centerCards + cardsPerPlayer * playerCount,
   };
 }
+
+/**
+ * Splits a botanical wedge label into 1 or 2 balanced lines when it exceeds `maxCharsPerLine`,
+ * keeping hybrid multiplication signs (`×`) attached to the species epithet and splitting
+ * single hyphenated names (e.g. "Floarea-soarelui") cleanly after the hyphen so text stays
+ * tucked in the wide outer corner of each hexagonal wedge without overlapping plant artwork.
+ */
+export function wrapWedgeLabel(text: string, maxCharsPerLine = 19): string[] {
+  const trimmed = text.trim();
+  if (trimmed.length <= maxCharsPerLine) {
+    return [trimmed];
+  }
+
+  // Hybrid binomials like "Chrysanthemum × morifolium" split cleanly before "×"
+  const hybridIdx = trimmed.indexOf(' × ');
+  if (hybridIdx > 0) {
+    const first = trimmed.slice(0, hybridIdx).trim();
+    const second = trimmed.slice(hybridIdx + 1).trim();
+    if (first.length > 0 && second.length > 0) {
+      return [first, second];
+    }
+  }
+
+  // Multi-word labels: pick the space boundary minimizing max line length (prefer shorter line 1 on ties)
+  const words = trimmed.split(/\s+/);
+  if (words.length >= 2) {
+    let bestSplit: [string, string] | null = null;
+    let bestMaxLen = Infinity;
+    let bestFirstLen = Infinity;
+    for (let i = 1; i < words.length; i++) {
+      const line1 = words.slice(0, i).join(' ');
+      const line2 = words.slice(i).join(' ');
+      const maxLen = Math.max(line1.length, line2.length);
+      if (maxLen < bestMaxLen || (maxLen === bestMaxLen && line1.length < bestFirstLen)) {
+        bestMaxLen = maxLen;
+        bestFirstLen = line1.length;
+        bestSplit = [line1, line2];
+      }
+    }
+    if (bestSplit) {
+      return bestSplit;
+    }
+  }
+
+  // Single hyphenated word (e.g. "Floarea-soarelui"): split after the hyphen
+  const hyphenIdx = trimmed.indexOf('-');
+  if (hyphenIdx > 0 && hyphenIdx < trimmed.length - 1) {
+    return [trimmed.slice(0, hyphenIdx + 1), trimmed.slice(hyphenIdx + 1)];
+  }
+
+  return [trimmed];
+}
+

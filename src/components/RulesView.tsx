@@ -95,14 +95,15 @@ export function RulesView({
         <div className="lg:col-span-7 space-y-5">
           <div>
             <p className="text-xs font-mono text-stone-500">
-              Official Rulebook · Hexarium {deck.length}-Card Edition
+              Rulebook · Hexarium {deck.length}-Card Edition
             </p>
             <h1 className="mt-2 text-3xl lg:text-4xl font-semibold text-stone-900">
-              Official Game Rules & Hexagonal Modes
+              Game Rules
             </h1>
             <p className="mt-3 text-base text-stone-600 leading-relaxed max-w-prose">
-              Eight official ways to play Hexarium—from frantic real-time racing and tactical
-              multi-edge scoring to cooperative survival and silent tabletop teamwork.
+              Twelve ways to play Hexarium—eight Classic Bloom modes (each including an
+              optional Botanical Foliage Variant) plus four Botanical Foliage modes built
+              around matching flowers to their true leaves.
             </p>
           </div>
 
@@ -215,7 +216,7 @@ export function RulesView({
       </section>
 
       {/* GAME 1 */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <section id="game-01" className="scroll-mt-6 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         <div className="lg:col-span-7 space-y-5">
           <div>
             <GameHeaderMeta
@@ -245,10 +246,10 @@ export function RulesView({
           <div className="rounded-xl border border-stone-200 bg-white p-5 space-y-3">
             <div className="flex items-center gap-2 text-[#173B2B]">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
-              <h3 className="text-sm font-semibold">Game 1 Rule Notes</h3>
+              <h3 className="text-sm font-semibold">Game 1 Rule Notes &amp; Foliage Variant</h3>
             </div>
             <p className="text-xs text-stone-600 leading-relaxed">
-              Clarify these three table details before dealing your first round:
+              Clarify these table details before dealing your first round:
             </p>
             <ul className="space-y-2.5 text-xs text-stone-700 leading-relaxed border-t border-stone-100 pt-3">
               {GAME_1_VERIFICATION.map((note, idx) => (
@@ -264,7 +265,7 @@ export function RulesView({
       <hr className="border-stone-200" />
 
       {/* GAME 2 */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <section id="game-02" className="scroll-mt-6 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         <div className="lg:col-span-7 space-y-5">
           <div>
             <GameHeaderMeta
@@ -325,7 +326,7 @@ export function RulesView({
           <div className="rounded-xl border border-stone-200 bg-white p-5 space-y-3">
             <div className="flex items-center gap-2 text-[#173B2B]">
               <AlertCircle className="h-4 w-4 shrink-0" />
-              <h3 className="text-sm font-semibold">Game 2 Rule Notes</h3>
+              <h3 className="text-sm font-semibold">Game 2 Rule Notes &amp; Foliage Variant</h3>
             </div>
             <ul className="space-y-2.5 text-xs text-stone-700 leading-relaxed">
               {GAME_2_VERIFICATION.map((note, idx) => (
@@ -338,11 +339,32 @@ export function RulesView({
         </aside>
       </section>
 
-      {/* GAMES 03–08 (Official Hexagonal Rules with Geometry Diagrams) */}
+      {/* GAMES 03–12 (Classic Bloom 03–08 + Botanical Foliage 09–12) */}
       {ADDITIONAL_GAME_MODES.map((mode) => (
         <div key={mode.number} className="space-y-12 print:space-y-8">
-          <hr className="border-stone-200" />
-          <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {mode.number === '09' ? (
+            <div className="rounded-xl border border-[#CBBFA8] bg-[#EDE5D4]/65 px-6 py-5 space-y-1.5">
+              <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#9A6312]">
+                Games 09–12 · Double-Sided Foliage Play
+              </p>
+              <h2 className="font-serif text-2xl font-semibold text-[#173B2B]">
+                Botanical Foliage Modes
+              </h2>
+              <p className="text-sm text-stone-700 max-w-3xl leading-relaxed">
+                Designed for botanically minded players, these four modes bring the parchment
+                Foliage card backs into play—bridging flowers to their true leaves, flipping mature
+                understory tiles into bloom, racing on leaf silhouettes alone, and orchestrating
+                seasonal harvest cascades.
+              </p>
+            </div>
+          ) : (
+            <hr className="border-stone-200" />
+          )}
+
+          <section
+            id={`game-${mode.number}`}
+            className="scroll-mt-6 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start"
+          >
             <div className="lg:col-span-7 space-y-5">
               <div>
                 <GameHeaderMeta
