@@ -224,11 +224,11 @@ export const ADDITIONAL_GAME_MODES: GameModeSpec[] = [
       },
       {
         lead: 'Optional Compost Cycling:',
-        body: 'Once per turn, before placing a card, you may discard 1 card from the shared hand to a compost pile and draw a replacement from the draw pile. You still place 1 card onto the garden on that same turn—each composted card costs −1 point at final scoring.',
+        body: 'Once per turn, before placing a card, you may discard 1 card from the shared hand to a compost pile and draw a replacement from the draw pile. You still place 1 card onto the garden on that same turn—each composted card costs -1 point at final scoring.',
       },
       {
         lead: 'Multi-Seam Planning & Deadlocks:',
-        body: 'Non-matching side seams are permitted when closing tight pockets, so try to leave 2-edge and 3-edge pockets open until you draw a multi-match card. If no card in hand can legally match inside the boundary, compost extra cards (−1 pt each) until one fits.',
+        body: 'Non-matching side seams are permitted when closing tight pockets, so try to leave 2-edge and 3-edge pockets open until you draw a multi-match card. If no card in hand can legally match inside the boundary, compost extra cards (-1 pt each) until one fits.',
       },
       {
         lead: 'Final Score & Rating:',

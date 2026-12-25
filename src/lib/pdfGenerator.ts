@@ -50,6 +50,20 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 }
 
 /**
+ * Normalizes characters outside PDF WinAnsiEncoding (Windows-1252) so jsPDF's built-in
+ * Helvetica/Times fonts never fall back to broken wide-spaced 16-bit glyph encoding.
+ */
+function sanitizePdfText(text: string): string {
+  return text
+    .replace(/\u2212/g, '-')
+    .replace(/\u2192/g, '->')
+    .replace(/\u2190/g, '<-')
+    .replace(/\u2194/g, '<->')
+    .replace(/\u2264/g, '<=')
+    .replace(/\u2265/g, '>=');
+}
+
+/**
  * Renders one hexagonal card onto a high-resolution offscreen canvas (transparent exterior)
  * matching the exact flat-top geometry and bottom-to-edge symbol orientation of HexCardSvg.
  */
@@ -1106,7 +1120,7 @@ function drawVectorGameDiagram(
     doc.setFont('helvetica', txt.bold ? 'bold' : 'normal');
     doc.setFontSize(txt.size * scale * ptPerMm);
     const align = txt.align === 'middle' ? 'center' : txt.align === 'end' ? 'right' : 'left';
-    doc.text(txt.text, sx(txt.x), sy(txt.y), { align });
+    doc.text(sanitizePdfText(txt.text), sx(txt.x), sy(txt.y), { align });
   }
 
   return boxY + boxH + 3.5;
@@ -1188,7 +1202,7 @@ function appendRulebookPages(
     doc.setFontSize(fontSize);
     doc.setTextColor(45, 42, 38);
     steps.forEach((step, idx) => {
-      const fullText = `${idx + 1}. ${step.lead} ${step.body}`;
+      const fullText = sanitizePdfText(`${idx + 1}. ${step.lead} ${step.body}`);
       const lines = doc.splitTextToSize(fullText, colW);
       doc.text(lines, x, y);
       y += lines.length * lineH + stepGap;
@@ -1209,7 +1223,9 @@ function appendRulebookPages(
     const lineH = compact ? 3.05 : 3.3;
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(fontSize);
-    const prepared = notes.map((n) => doc.splitTextToSize(`${n.lead} ${n.body}`, innerW));
+    const prepared = notes.map((n) =>
+      doc.splitTextToSize(sanitizePdfText(`${n.lead} ${n.body}`), innerW),
+    );
     const textHeight = prepared.reduce((acc, lines) => acc + lines.length * lineH + 1.4, 0);
     const boxH = 7.5 + textHeight + pad;
 

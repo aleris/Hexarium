@@ -447,7 +447,7 @@ function buildGame05Diagram(): GameDiagramSpec {
       { x: 162, y: 54, text: 'Inner ring (6 tiles)', size: 6.4, color: '#1C1917', align: 'start' },
       { x: 162, y: 70, text: 'Outer ring (12 tiles)', size: 6.4, color: '#1C1917', align: 'start' },
       { x: 143, y: 88, text: '+1 pt / matching seam', size: 6.6, color: '#173B2B', bold: true, align: 'start' },
-      { x: 143, y: 99, text: '−1 pt / composted card', size: 6.4, color: '#B44B2F', bold: true, align: 'start' },
+      { x: 143, y: 99, text: '-1 pt / composted card', size: 6.4, color: '#B44B2F', bold: true, align: 'start' },
     ],
   };
 }

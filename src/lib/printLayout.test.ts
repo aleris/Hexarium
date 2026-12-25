@@ -8,7 +8,18 @@ import {
   buildTokenSheetLayout,
   computeSheetSlotPositions,
 } from './printLayout';
-import { ADDITIONAL_GAME_MODES, RULEBOOK_PAGE_COUNT } from './rulesData';
+import {
+  ADDITIONAL_GAME_MODES,
+  ALL_GAME_CATALOG,
+  GAME_1_META,
+  GAME_1_STEPS,
+  GAME_1_VERIFICATION,
+  GAME_2_CLOSING_STEPS,
+  GAME_2_INTRO_STEPS,
+  GAME_2_META,
+  GAME_2_VERIFICATION,
+  RULEBOOK_PAGE_COUNT,
+} from './rulesData';
 import { ALL_GAME_DIAGRAM_IDS, DIAGRAM_HEIGHT, DIAGRAM_WIDTH, GAME_DIAGRAMS } from './gameDiagrams';
 
 test('all spaced and honeycomb hex slots stay strictly within sheet margins', () => {
@@ -196,3 +207,79 @@ test('all 8 game geometry diagrams stay strictly within viewBox bounds with expe
   // Verify Game 06 has exactly 2 empty spacer hexes between Anchor and Golden Center
   assert.equal(GAME_DIAGRAMS['06'].hexes.filter((h) => h.kind === 'empty').length, 2);
 });
+
+const WIN_ANSI_EXTRA = new Set([
+  0x20ac, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6,
+  0x2030, 0x0160, 0x2039, 0x0152, 0x017d, 0x2018, 0x2019, 0x201c,
+  0x201d, 0x2022, 0x2013, 0x2014, 0x02dc, 0x2122, 0x0161, 0x203a,
+  0x0153, 0x017e, 0x0178,
+]);
+
+function assertWinAnsiSafe(label: string, text: string) {
+  for (const ch of text) {
+    const cp = ch.codePointAt(0) ?? 0;
+    assert.ok(
+      cp <= 0xff || WIN_ANSI_EXTRA.has(cp),
+      `Non-WinAnsi character "${ch}" (U+${cp.toString(16).toUpperCase().padStart(4, '0')}) in ${label}: "${text}"`,
+    );
+  }
+}
+
+test('all rulebook, diagram, and printing instruction copy is strictly WinAnsi-safe for jsPDF', () => {
+  const stepGroups = [
+    ['GAME_1_STEPS', GAME_1_STEPS],
+    ['GAME_1_VERIFICATION', GAME_1_VERIFICATION],
+    ['GAME_2_INTRO_STEPS', GAME_2_INTRO_STEPS],
+    ['GAME_2_CLOSING_STEPS', GAME_2_CLOSING_STEPS],
+    ['GAME_2_VERIFICATION', GAME_2_VERIFICATION],
+  ] as const;
+
+  for (const [name, items] of stepGroups) {
+    items.forEach((item, idx) => {
+      assertWinAnsiSafe(`${name}[${idx}].lead`, item.lead);
+      assertWinAnsiSafe(`${name}[${idx}].body`, item.body);
+    });
+  }
+
+  for (const meta of [GAME_1_META, GAME_2_META]) {
+    assertWinAnsiSafe(`meta ${meta.number}`, `${meta.title} ${meta.players} ${meta.estimatedTime} ${meta.pacing}`);
+  }
+
+  for (const entry of ALL_GAME_CATALOG) {
+    assertWinAnsiSafe(`catalog ${entry.number}`, `${entry.title} ${entry.players} ${entry.estimatedTime} ${entry.pacing}`);
+  }
+
+  for (const mode of ADDITIONAL_GAME_MODES) {
+    assertWinAnsiSafe(`mode ${mode.number}`, `${mode.title} ${mode.players} ${mode.estimatedTime} ${mode.pacing} ${mode.summary}`);
+    mode.steps.forEach((s, i) => {
+      assertWinAnsiSafe(`mode ${mode.number} step ${i}`, `${s.lead} ${s.body}`);
+    });
+    mode.notes.forEach((n, i) => {
+      assertWinAnsiSafe(`mode ${mode.number} note ${i}`, `${n.lead} ${n.body}`);
+    });
+  }
+
+  for (const id of ALL_GAME_DIAGRAM_IDS) {
+    const spec = GAME_DIAGRAMS[id];
+    spec.texts.forEach((t, i) => assertWinAnsiSafe(`diagram ${id} text ${i}`, t.text));
+    spec.hexes.forEach((h, i) => {
+      if (h.label) assertWinAnsiSafe(`diagram ${id} hex ${i} label`, h.label);
+      if (h.sublabel) assertWinAnsiSafe(`diagram ${id} hex ${i} sublabel`, h.sublabel);
+    });
+  }
+
+  for (const duplex of [false, true]) {
+    const cfg = { ...DEFAULT_PRINT_CONFIG, interleaveBacksForDuplex: duplex };
+    const plan = buildSheetPlan(57, cfg);
+    const guide = buildPrintingInstructions(plan, cfg, 57);
+    assertWinAnsiSafe(`guide duplex=${duplex} heading`, guide.heading);
+    assertWinAnsiSafe(`guide duplex=${duplex} modeBadge`, guide.modeBadge);
+    assertWinAnsiSafe(`guide duplex=${duplex} sheetSummary`, guide.sheetSummary);
+    assertWinAnsiSafe(`guide duplex=${duplex} quickSettings`, guide.quickSettings);
+    guide.steps.forEach((s, i) => assertWinAnsiSafe(`guide duplex=${duplex} step ${i}`, `${s.lead} ${s.body}`));
+    guide.cuttingAndTokensNotes.forEach((n, i) =>
+      assertWinAnsiSafe(`guide duplex=${duplex} note ${i}`, `${n.lead} ${n.body}`),
+    );
+  }
+});
+
