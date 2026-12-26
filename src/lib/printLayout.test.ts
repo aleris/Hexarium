@@ -2,13 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mirrorHexEdgesForBack } from './deckMath';
 import {
+  CARD_BACK_BLEED_MM,
   CARD_SIZE_OPTIONS_MM,
   DEFAULT_PRINT_CONFIG,
   PAPER_SPECS,
+  TOKEN_BACK_BLEED_MM,
   buildPrintingInstructions,
   buildSheetPlan,
   buildTokenSheetLayout,
+  computeHexBleedRadius,
+  computeSharedHexSeams,
   computeSheetSlotPositions,
+  isOuterVertexRayClear,
   mapFrontPointToBack,
 } from './printLayout';
 import {
@@ -71,9 +76,29 @@ test('buildSheetPlan builds manual plan with print guide, cover, fronts, 1-to-1 
   assert.equal(firstBack.cardStartIndex, 0);
 
   assert.equal(DEFAULT_PRINT_CONFIG.cardDiameterMm, 70);
+  assert.equal(DEFAULT_PRINT_CONFIG.layoutMode, 'honeycomb');
   assert.equal(DEFAULT_PRINT_CONFIG.plantLanguage, 'en');
   assert.equal(DEFAULT_PRINT_CONFIG.interleaveBacksForDuplex, false);
   assert.equal(DEFAULT_PRINT_CONFIG.backFlipMode, 'short-edge');
+  assert.equal(DEFAULT_PRINT_CONFIG.forgivingBackBleed, true);
+
+  // Honeycomb Tight detects shared touching seams (0 in spaced mode) and blocks interior cut ticks
+  const honeycombSlots = computeSheetSlotPositions(PAPER_SPECS.a4, 70, 'honeycomb');
+  const spacedSlots = computeSheetSlotPositions(PAPER_SPECS.a4, 70, 'spaced');
+  const honeycombSeams = computeSharedHexSeams(honeycombSlots);
+  const spacedSeams = computeSharedHexSeams(spacedSlots);
+  assert.equal(spacedSeams.length, 0);
+  assert.ok(honeycombSeams.length >= 15, `Expected shared seams on 12-card A4 honeycomb, got ${honeycombSeams.length}`);
+  for (const seam of honeycombSeams) {
+    const seamLen = Math.hypot(seam.x2 - seam.x1, seam.y2 - seam.y1);
+    assert.ok(Math.abs(seamLen - 35) < 0.05, `Expected 35mm seam length at 70mm hex, got ${seamLen}`);
+  }
+  // An interior vertex between 3 touching hexagons must not emit an outward cut tick
+  const firstSlot = honeycombSlots[0];
+  const rightVertex = { x: firstSlot.cx + firstSlot.radius, y: firstSlot.cy };
+  assert.equal(isOuterVertexRayClear(rightVertex, 1, 0, honeycombSlots, 0), false);
+  const topLeftVertex = { x: firstSlot.cx - firstSlot.radius, y: firstSlot.cy };
+  assert.equal(isOuterVertexRayClear(topLeftVertex, -1, 0, honeycombSlots, 0), true);
 
   const guide = buildPrintingInstructions(plan, DEFAULT_PRINT_CONFIG, 57);
   assert.match(guide.heading, /Manual Same-Position Reload/i);
@@ -85,6 +110,54 @@ test('buildSheetPlan builds manual plan with print guide, cover, fronts, 1-to-1 
   const notesText = guide.cuttingAndTokensNotes.map((n) => `${n.lead} ${n.body}`).join(' ');
   assert.match(notesText, /1-Sheet Test/i);
   assert.match(notesText, /Manual Upright/i);
+  assert.match(notesText, /Forgiving Back Bleed/i);
+});
+
+test('forgiving back bleed expands flat edges cleanly within page margins and avoids cross-color token collisions', () => {
+  assert.equal(CARD_BACK_BLEED_MM, 4.0);
+  // Exact apothem expansion: (sqrt(3)/2) * R_bleed = (sqrt(3)/2) * R + bleedMm
+  const baseR = 42.5;
+  const bleedR = computeHexBleedRadius(baseR, CARD_BACK_BLEED_MM);
+  const deltaApothem = (Math.sqrt(3) / 2) * (bleedR - baseR);
+  assert.ok(Math.abs(deltaApothem - CARD_BACK_BLEED_MM) < 1e-9);
+
+  // Every card back bleed hex stays safely inside all 4 physical sheet edges (>= 7.0 mm clearance)
+  for (const paper of Object.values(PAPER_SPECS)) {
+    for (const mode of ['honeycomb', 'spaced'] as const) {
+      for (const diam of CARD_SIZE_OPTIONS_MM) {
+        const slots = computeSheetSlotPositions(paper, diam, mode, 11);
+        for (const s of slots) {
+          const b = mapFrontPointToBack(s.cx, s.cy, paper, 'short-edge');
+          const rBleed = computeHexBleedRadius(s.radius, CARD_BACK_BLEED_MM);
+          const halfH = (Math.sqrt(3) * rBleed) / 2;
+          assert.ok(b.cx - rBleed >= 7.0, `Left bleed too close to edge on ${paper.id} ${mode} ${diam}mm`);
+          assert.ok(b.cx + rBleed <= paper.widthMm - 7.0, `Right bleed too close to edge on ${paper.id} ${mode} ${diam}mm`);
+          assert.ok(b.cy - halfH >= 7.5, `Top bleed too close to edge on ${paper.id} ${mode} ${diam}mm`);
+          assert.ok(b.cy + halfH <= paper.heightMm - 7.5, `Bottom bleed too close to edge on ${paper.id} ${mode} ${diam}mm`);
+        }
+      }
+    }
+  }
+
+  // Token back bleed (+1.1 mm) never lets two differently-colored tokens touch or overlap
+  for (const paper of Object.values(PAPER_SPECS)) {
+    const layout = buildTokenSheetLayout(paper, 11);
+    for (let i = 0; i < layout.tokens.length; i++) {
+      for (let j = i + 1; j < layout.tokens.length; j++) {
+        const a = layout.tokens[i];
+        const b = layout.tokens[j];
+        if (a.fillColor === b.fillColor) continue;
+        const dist = Math.hypot(a.cx - b.cx, a.cy - b.cy);
+        const rA = computeHexBleedRadius(a.radius, TOKEN_BACK_BLEED_MM);
+        const rB = computeHexBleedRadius(b.radius, TOKEN_BACK_BLEED_MM);
+        const minInradiusSum = ((rA + rB) * Math.sqrt(3)) / 2;
+        assert.ok(
+          dist > minInradiusSum + 0.1,
+          `${paper.id} different-color token bleed collision between ${a.id} and ${b.id}`,
+        );
+      }
+    }
+  }
 });
 
 test('mapFrontPointToBack short-edge (180° flip) preserves X, reflects Y within margins, and aligns every card wedge behind its flower', () => {

@@ -200,7 +200,7 @@ export function BotanicalAtlasView({
                         className="h-full w-full object-contain object-bottom"
                       />
                     </div>
-                    <div className="aspect-square flex flex-col items-center justify-end rounded-lg bg-[#EDE5D4] border border-[#CBBFA8] p-2">
+                    <div className="aspect-square flex flex-col items-center justify-end rounded-lg bg-[#F5F0E6] border border-[#D2C9B7] p-2">
                       <img
                         src={sym.leafImageUrl}
                         alt={`${sym.name} foliage`}

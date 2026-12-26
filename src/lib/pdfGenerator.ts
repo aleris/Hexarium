@@ -8,13 +8,19 @@ import {
   type HexCard,
 } from './deckMath';
 import {
+  CARD_BACK_BLEED_MM,
   PAPER_SPECS,
+  TOKEN_BACK_BLEED_MM,
   buildPrintingInstructions,
   buildSheetPlan,
   buildTokenSheetLayout,
+  computeHexBleedRadius,
+  computeSharedHexSeams,
+  isOuterVertexRayClear,
   mapFrontPointToBack,
   type BackFlipMode,
   type DuplexBlankVariant,
+  type HexPlacementMm,
   type PaperSizeId,
   type PaperSpec,
   type PrintConfig,
@@ -80,6 +86,7 @@ function renderCardToDataUrl(
   rotate180 = false,
 ): string {
   const isBack = face === 'back';
+  const isBorderlessBack = isBack && config.forgivingBackBleed;
   const R = 360;
   const width = Math.round(2 * R); // 720px (~295 DPI at 62mm)
   const height = Math.round(Math.sqrt(3) * R); // 624px
@@ -95,6 +102,7 @@ function renderCardToDataUrl(
   const outerVerts = getFlatTopHexVertices(R, cx, cy);
   const innerR = R * 0.94;
   const innerVerts = getFlatTopHexVertices(innerR, cx, cy);
+  const bleedDividerVerts = getFlatTopHexVertices(R * 0.89, cx, cy);
   const backInnerVerts = getFlatTopHexVertices(R * 0.91, cx, cy);
 
   const bgColor = isBack ? theme.cardBackBackground : theme.cardBackground;
@@ -115,21 +123,28 @@ function renderCardToDataUrl(
   ctx.fill();
   ctx.clip();
 
-  // Inner subtle frame (plus second herbarium hairline on Foliage back)
-  ctx.beginPath();
-  innerVerts.forEach((v, idx) => (idx === 0 ? ctx.moveTo(v.x, v.y) : ctx.lineTo(v.x, v.y)));
-  ctx.closePath();
-  ctx.strokeStyle = isBack ? theme.cardBackBorderColor : dividerColor;
-  ctx.lineWidth = isBack ? 4.2 : 3;
-  ctx.stroke();
-
-  if (isBack) {
+  // Inner subtle frame (omitted on borderless forgiving backs so up to 4 mm printer shift never clips a frame)
+  if (!isBorderlessBack) {
     ctx.beginPath();
-    backInnerVerts.forEach((v, idx) => (idx === 0 ? ctx.moveTo(v.x, v.y) : ctx.lineTo(v.x, v.y)));
+    innerVerts.forEach((v, idx) => (idx === 0 ? ctx.moveTo(v.x, v.y) : ctx.lineTo(v.x, v.y)));
     ctx.closePath();
-    ctx.strokeStyle = theme.cardBackInnerStrokeColor;
-    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = isBack ? theme.cardBackBorderColor : dividerColor;
+    ctx.lineWidth = isBack ? 4.2 : 3;
     ctx.stroke();
+
+    if (isBack) {
+      ctx.beginPath();
+      backInnerVerts.forEach((v, idx) => (idx === 0 ? ctx.moveTo(v.x, v.y) : ctx.lineTo(v.x, v.y)));
+      ctx.closePath();
+      ctx.strokeStyle = theme.cardBackInnerStrokeColor;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+    }
+  } else {
+    // Gently inset borderless back artwork (94%) so up to 4 mm shift never clips leaves/labels or crosses honeycomb seams
+    ctx.translate(cx, cy);
+    ctx.scale(0.94, 0.94);
+    ctx.translate(-cx, -cy);
   }
 
   // 1/6 radial wedge dividers
@@ -138,7 +153,7 @@ function renderCardToDataUrl(
     ctx.strokeStyle = dividerColor;
     ctx.lineWidth = 2.6;
     ctx.setLineDash([8, 8]);
-    for (const v of innerVerts) {
+    for (const v of isBorderlessBack ? bleedDividerVerts : innerVerts) {
       ctx.beginPath();
       ctx.moveTo(cx, cy);
       ctx.lineTo(v.x, v.y);
@@ -241,30 +256,58 @@ function drawVectorHexOutline(
   cx: number,
   cy: number,
   radius: number,
+  borderColorHex: string,
   showCutTicks: boolean,
+  activeSlots: readonly HexPlacementMm[],
+  slotIndex: number,
 ) {
-  const verts = getFlatTopHexVertices(radius, cx, cy);
-  doc.setDrawColor(42, 49, 45);
-  doc.setLineWidth(0.28);
-  for (let i = 0; i < 6; i++) {
-    const a = verts[i];
-    const b = verts[(i + 1) % 6];
-    doc.line(a.x, a.y, b.x, b.y);
-  }
+  // Inner-aligned vector border matching HexCardSvg (1.8% of circumradius):
+  // Outer edges stay 1x width inside the hex boundary, while touching honeycomb seams
+  // naturally combine to 2x width so cutting down the center seam leaves a full 1x border on every side.
+  const borderWidthMm = radius * 0.018;
+  const insetRadius = radius - borderWidthMm / Math.sqrt(3);
+  const insetVerts = getFlatTopHexVertices(insetRadius, cx, cy);
+  const [br, bg, bb] = hexToRgb(borderColorHex);
+  doc.setDrawColor(br, bg, bb);
+  doc.setLineWidth(borderWidthMm);
+  doc.setLineJoin('miter');
+  drawVectorPolygon(doc, insetVerts, 'S');
+  doc.setLineJoin('round');
 
   if (showCutTicks) {
+    const outerVerts = getFlatTopHexVertices(radius, cx, cy);
     doc.setDrawColor(168, 162, 158);
     doc.setLineWidth(0.16);
     const tickLen = 1.6;
-    for (const v of verts) {
+    for (const v of outerVerts) {
       const dx = v.x - cx;
       const dy = v.y - cy;
       const len = Math.hypot(dx, dy) || 1;
       const ux = dx / len;
       const uy = dy / len;
+      if (!isOuterVertexRayClear(v, ux, uy, activeSlots, slotIndex)) {
+        continue;
+      }
       doc.line(v.x + ux * 0.6, v.y + uy * 0.6, v.x + ux * (0.6 + tickLen), v.y + uy * (0.6 + tickLen));
     }
   }
+}
+
+function drawSharedSeamCutGuides(
+  doc: jsPDF,
+  activeSlots: readonly HexPlacementMm[],
+  isBack: boolean,
+) {
+  const seams = computeSharedHexSeams(activeSlots);
+  if (seams.length === 0) return;
+  const [sr, sg, sb] = hexToRgb(isBack ? '#E3DAC8' : '#D6D1C7');
+  doc.setDrawColor(sr, sg, sb);
+  doc.setLineWidth(0.11);
+  doc.setLineDashPattern([1.3, 0.95], 0);
+  for (const seam of seams) {
+    doc.line(seam.x1, seam.y1, seam.x2, seam.y2);
+  }
+  doc.setLineDashPattern([], 0);
 }
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -795,10 +838,12 @@ function appendTokensSheetPage(
   addNewPage: boolean,
   mirrored = false,
   backFlipMode: BackFlipMode = 'long-edge',
+  forgivingBackBleed = false,
 ) {
   if (addNewPage) doc.addPage();
   const layout = buildTokenSheetLayout(paper, marginMm);
   const isShortEdgeBack = mirrored && backFlipMode === 'short-edge';
+  const useBleed = mirrored && forgivingBackBleed;
 
   // Subtle sheet header
   doc.setFont('helvetica', 'normal');
@@ -836,19 +881,26 @@ function appendTokensSheetPage(
       ? mapFrontPointToBack(t.cx, t.cy, paper, backFlipMode)
       : { cx: t.cx, cy: t.cy, rotate180: false };
     const { cx, cy, rotate180 } = mapped;
-    const outer = getFlatTopHexVertices(t.radius, cx, cy);
+    const fillRadius = useBleed
+      ? computeHexBleedRadius(t.radius, TOKEN_BACK_BLEED_MM)
+      : t.radius;
+    const outer = getFlatTopHexVertices(fillRadius, cx, cy);
     const inner = getFlatTopHexVertices(t.radius * 0.84, cx, cy);
 
     const [fr, fg, fb] = hexToRgb(t.fillColor);
     doc.setFillColor(fr, fg, fb);
-    doc.setDrawColor(42, 49, 45);
-    doc.setLineWidth(0.24);
-    drawVectorPolygon(doc, outer, 'FD');
+    if (useBleed) {
+      drawVectorPolygon(doc, outer, 'F');
+    } else {
+      doc.setDrawColor(42, 49, 45);
+      doc.setLineWidth(0.24);
+      drawVectorPolygon(doc, outer, 'FD');
 
-    const [br, bg, bb] = hexToRgb(t.innerBorderColor);
-    doc.setDrawColor(br, bg, bb);
-    doc.setLineWidth(0.28);
-    drawVectorPolygon(doc, inner, 'S');
+      const [br, bg, bb] = hexToRgb(t.innerBorderColor);
+      doc.setDrawColor(br, bg, bb);
+      doc.setLineWidth(0.28);
+      drawVectorPolygon(doc, inner, 'S');
+    }
 
     if (t.emblem !== 'none') {
       drawVectorTokenEmblem(doc, t.emblem, cx, cy, t.radius, t.textColor, t.fillColor, rotate180);
@@ -893,7 +945,7 @@ function appendTokensSheetPage(
       }
     }
 
-    if (showCutMarks) {
+    if (showCutMarks && !useBleed) {
       doc.setDrawColor(168, 162, 158);
       doc.setLineWidth(0.14);
       for (const v of outer) {
@@ -1601,6 +1653,12 @@ export async function exportDeckToPdf(
         7.2,
       );
 
+      const activeFrontSlots: HexPlacementMm[] = [];
+      for (let slotIdx = 0; slotIdx < pageDesc.cardCount; slotIdx++) {
+        const slot = slotsPerPage[slotIdx];
+        if (slot) activeFrontSlots.push(slot);
+      }
+
       for (let slotIdx = 0; slotIdx < pageDesc.cardCount; slotIdx++) {
         const card = deck[pageDesc.cardStartIndex + slotIdx];
         const slot = slotsPerPage[slotIdx];
@@ -1617,16 +1675,27 @@ export async function exportDeckToPdf(
           undefined,
           'FAST',
         );
-        drawVectorHexOutline(doc, slot.cx, slot.cy, slot.radius, config.showCutMarks);
+        drawVectorHexOutline(
+          doc,
+          slot.cx,
+          slot.cy,
+          slot.radius,
+          theme.cardBorderColor,
+          config.showCutMarks,
+          activeFrontSlots,
+          slotIdx,
+        );
 
         renderedFaces += 1;
         const pct = Math.min(89, 10 + Math.round((renderedFaces / totalCardFaces) * 78));
         onProgress?.(pct, `Rendering bloom front ${card.cardNumber} of ${deck.length}…`);
       }
+      drawSharedSeamCutGuides(doc, activeFrontSlots, false);
       continue;
     }
 
     if (pageDesc.kind === 'card-back') {
+      const useBackBleed = config.forgivingBackBleed;
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.5);
       doc.setTextColor(120, 113, 108);
@@ -1637,6 +1706,24 @@ export async function exportDeckToPdf(
         plan.marginMm,
         7.2,
       );
+
+      const activeBackSlots: HexPlacementMm[] = [];
+      for (let slotIdx = 0; slotIdx < pageDesc.cardCount; slotIdx++) {
+        const slot = slotsPerPage[slotIdx];
+        if (!slot) continue;
+        const mapped = mapFrontPointToBack(slot.cx, slot.cy, paper, config.backFlipMode);
+        activeBackSlots.push({ cx: mapped.cx, cy: mapped.cy, radius: slot.radius });
+      }
+
+      // First pass: continuous +4 mm antique parchment bleed behind all back cards when Forgiving Back Bleed is enabled
+      if (useBackBleed) {
+        const [br, bg, bb] = hexToRgb(theme.cardBackBackground);
+        doc.setFillColor(br, bg, bb);
+        for (const bSlot of activeBackSlots) {
+          const bleedR = computeHexBleedRadius(bSlot.radius, CARD_BACK_BLEED_MM);
+          drawVectorPolygon(doc, getFlatTopHexVertices(bleedR, bSlot.cx, bSlot.cy), 'F');
+        }
+      }
 
       for (let slotIdx = 0; slotIdx < pageDesc.cardCount; slotIdx++) {
         const card = deck[pageDesc.cardStartIndex + slotIdx];
@@ -1662,11 +1749,25 @@ export async function exportDeckToPdf(
           undefined,
           'FAST',
         );
-        drawVectorHexOutline(doc, mapped.cx, mapped.cy, slot.radius, config.showCutMarks);
+        if (!useBackBleed) {
+          drawVectorHexOutline(
+            doc,
+            mapped.cx,
+            mapped.cy,
+            slot.radius,
+            theme.cardBackBorderColor,
+            config.showCutMarks,
+            activeBackSlots,
+            slotIdx,
+          );
+        }
 
         renderedFaces += 1;
         const pct = Math.min(89, 10 + Math.round((renderedFaces / totalCardFaces) * 78));
         onProgress?.(pct, `Rendering foliage back ${card.cardNumber} of ${deck.length}…`);
+      }
+      if (!useBackBleed) {
+        drawSharedSeamCutGuides(doc, activeBackSlots, true);
       }
       continue;
     }
@@ -1687,6 +1788,7 @@ export async function exportDeckToPdf(
         false,
         true,
         config.backFlipMode,
+        config.forgivingBackBleed,
       );
     }
   }

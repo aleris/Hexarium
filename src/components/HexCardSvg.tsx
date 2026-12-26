@@ -21,6 +21,8 @@ export interface HexCardGroupProps {
   highlightedEdges?: number[];
   showWedgeDividers?: boolean;
   showCutBorder?: boolean;
+  /** When true on a back face, omits perimeter border frames so a continuous bleed layer handles 1–3 mm printer alignment drift cleanly. */
+  borderlessBleed?: boolean;
 }
 
 export interface HexCardSvgProps extends HexCardGroupProps {
@@ -54,11 +56,19 @@ const RIGHT_LABEL_Y = SQRT3_HALF * LABEL_START_R + 0.5 * LABEL_BASELINE_OFFSET;
 const FRONT_LABEL_COLOR = '#57514A';
 const BACK_LABEL_COLOR = '#524B41';
 
+const BORDER_WIDTH = 1.8;
+const BORDER_INSET_R = R - BORDER_WIDTH / SQRT3;
 const OUTER_VERTICES = getFlatTopHexVertices(R, 0, 0);
+const BORDER_INSET_VERTICES = getFlatTopHexVertices(BORDER_INSET_R, 0, 0);
 const INNER_VERTICES = getFlatTopHexVertices(INNER_R, 0, 0);
+const BLEED_DIVIDER_VERTICES = getFlatTopHexVertices(89, 0, 0);
+const BLEED_ARTWORK_SCALE = 0.94;
 const BACK_SECOND_INNER_VERTICES = getFlatTopHexVertices(BACK_SECOND_INNER_R, 0, 0);
 const CENTER_VERTICES = getFlatTopHexVertices(CENTER_HEX_R, 0, 0);
 const OUTER_POINTS_STR = OUTER_VERTICES.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
+const BORDER_INSET_POINTS_STR = BORDER_INSET_VERTICES.map(
+  (p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`,
+).join(' ');
 const INNER_POINTS_STR = INNER_VERTICES.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
 const BACK_SECOND_INNER_POINTS_STR = BACK_SECOND_INNER_VERTICES.map(
   (p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`,
@@ -79,9 +89,11 @@ export function HexCardGroup({
   highlightedEdges = [],
   showWedgeDividers = true,
   showCutBorder = true,
+  borderlessBleed = false,
 }: HexCardGroupProps) {
   const uid = useId().replace(/:/g, '');
   const isBack = face === 'back';
+  const isBorderlessBack = isBack && borderlessBleed;
   const cardRotateDeg = (((rotationSteps % 6) + 6) % 6) * 60;
   const highlightedSet = new Set(highlightedEdges);
   const activeEdges = isBack ? mirrorHexEdgesForBack(card.edges) : card.edges;
@@ -111,23 +123,30 @@ export function HexCardGroup({
 
       <g transform={cardRotateDeg !== 0 ? `rotate(${cardRotateDeg})` : undefined}>
         {/* Card face fill (ivory front vs warm herbarium parchment back) */}
-        <polygon
-          points={OUTER_POINTS_STR}
-          fill={bgFill}
-          stroke={showCutBorder ? borderStroke : 'none'}
-          strokeWidth={showCutBorder ? 1.8 : 0}
-          strokeLinejoin="round"
-        />
+        <polygon points={OUTER_POINTS_STR} fill={bgFill} stroke="none" />
 
-        {/* Delicate inner framing hairline (double frame on foliage back for unmistakable front/back distinction) */}
-        <polygon
-          points={INNER_POINTS_STR}
-          fill="none"
-          stroke={isBack ? theme.cardBackInnerStrokeColor : dividerStroke}
-          strokeWidth={isBack ? 1.0 : 0.85}
-          strokeLinejoin="round"
-        />
-        {isBack && (
+        {/* Inner-aligned outer border: flush inside R=100 so outer edges are 1x and touching honeycomb seams are exact 2x */}
+        {showCutBorder && !isBorderlessBack && (
+          <polygon
+            points={BORDER_INSET_POINTS_STR}
+            fill="none"
+            stroke={borderStroke}
+            strokeWidth={BORDER_WIDTH}
+            strokeLinejoin="miter"
+          />
+        )}
+
+        {/* Delicate inner framing hairline (omitted on borderless forgiving backs so 1–3 mm printer shift never clips a frame) */}
+        {!isBorderlessBack && (
+          <polygon
+            points={INNER_POINTS_STR}
+            fill="none"
+            stroke={isBack ? theme.cardBackInnerStrokeColor : dividerStroke}
+            strokeWidth={isBack ? 1.0 : 0.85}
+            strokeLinejoin="round"
+          />
+        )}
+        {isBack && !isBorderlessBack && (
           <polygon
             points={BACK_SECOND_INNER_POINTS_STR}
             fill="none"
@@ -164,97 +183,99 @@ export function HexCardGroup({
           );
         })}
 
-        {/* 1/6 sector radial dividers */}
-        {showWedgeDividers && (
-          <g stroke={dividerStroke} strokeWidth={0.8} strokeDasharray="2.5 2.5">
-            {INNER_VERTICES.map((v, idx) => (
-              <line key={idx} x1="0" y1="0" x2={v.x.toFixed(2)} y2={v.y.toFixed(2)} />
-            ))}
-          </g>
-        )}
+        <g transform={isBorderlessBack ? `scale(${BLEED_ARTWORK_SCALE})` : undefined}>
+          {/* 1/6 sector radial dividers */}
+          {showWedgeDividers && (
+            <g stroke={dividerStroke} strokeWidth={0.8} strokeDasharray="2.5 2.5">
+              {(isBorderlessBack ? BLEED_DIVIDER_VERTICES : INNER_VERTICES).map((v, idx) => (
+                <line key={idx} x1="0" y1="0" x2={v.x.toFixed(2)} y2={v.y.toFixed(2)} />
+              ))}
+            </g>
+          )}
 
-        {/* Six botanical symbols & dual rotated edge labels (Common left, Latin right) */}
-        <g clipPath={`url(#${uid}-hex-clip)`}>
-          {HEX_EDGES_GEOMETRY.map((edge) => {
-            const symbolId = activeEdges[edge.edgeIndex];
-            const symbol = theme.symbols[symbolId];
-            if (!symbol) return null;
+          {/* Six botanical symbols & dual rotated edge labels (Common left, Latin right) */}
+          <g clipPath={`url(#${uid}-hex-clip)`}>
+            {HEX_EDGES_GEOMETRY.map((edge) => {
+              const symbolId = activeEdges[edge.edgeIndex];
+              const symbol = theme.symbols[symbolId];
+              if (!symbol) return null;
 
-            const commonLines = wrapWedgeLabel(symbol.name);
-            const latinLines = wrapWedgeLabel(symbol.latinName);
-            const labelColor = isBack ? BACK_LABEL_COLOR : FRONT_LABEL_COLOR;
+              const commonLines = wrapWedgeLabel(symbol.name);
+              const latinLines = wrapWedgeLabel(symbol.latinName);
+              const labelColor = isBack ? BACK_LABEL_COLOR : FRONT_LABEL_COLOR;
 
-            return (
-              <g key={edge.edgeIndex} clipPath={`url(#${uid}-wedge-${edge.edgeIndex})`}>
-                <g transform={`rotate(${edge.imageRotationDeg})`}>
-                  <image
-                    href={isBack ? symbol.leafImageUrl : symbol.imageUrl}
-                    x={-IMAGE_SIZE / 2}
-                    y={IMAGE_CENTER_DIST - IMAGE_SIZE / 2}
-                    width={IMAGE_SIZE}
-                    height={IMAGE_SIZE}
-                    preserveAspectRatio="xMidYMax meet"
-                  />
-                  {/* Left edge: Common name (top to dashed line, bottom to drawing; wraps into corner) */}
-                  <text
-                    transform={`translate(${LEFT_LABEL_X.toFixed(2)}, ${LEFT_LABEL_Y.toFixed(2)}) rotate(-60)`}
-                    fontSize={WEDGE_LABEL_FONT_SIZE}
-                    fontWeight={400}
-                    fontStyle="normal"
-                    fontFamily={WEDGE_LABEL_FONT_FAMILY}
-                    fill={labelColor}
-                    textAnchor="start"
-                    dominantBaseline="alphabetic"
-                  >
-                    {commonLines.map((line, lineIdx) => (
-                      <tspan
-                        key={lineIdx}
-                        x={(lineIdx * WEDGE_LABEL_LINE2_INSET).toFixed(2)}
-                        y={(lineIdx * WEDGE_LABEL_LINE_HEIGHT).toFixed(2)}
-                      >
-                        {line}
-                      </tspan>
-                    ))}
-                  </text>
-                  {/* Right edge: Latin scientific name (exact same size/weight/font, italic) */}
-                  <text
-                    transform={`translate(${RIGHT_LABEL_X.toFixed(2)}, ${RIGHT_LABEL_Y.toFixed(2)}) rotate(60)`}
-                    fontSize={WEDGE_LABEL_FONT_SIZE}
-                    fontWeight={400}
-                    fontStyle="italic"
-                    fontFamily={WEDGE_LABEL_FONT_FAMILY}
-                    fill={labelColor}
-                    textAnchor="end"
-                    dominantBaseline="alphabetic"
-                  >
-                    {latinLines.map((line, lineIdx) => (
-                      <tspan
-                        key={lineIdx}
-                        x={(-lineIdx * WEDGE_LABEL_LINE2_INSET).toFixed(2)}
-                        y={(lineIdx * WEDGE_LABEL_LINE_HEIGHT).toFixed(2)}
-                      >
-                        {line}
-                      </tspan>
-                    ))}
-                  </text>
+              return (
+                <g key={edge.edgeIndex} clipPath={`url(#${uid}-wedge-${edge.edgeIndex})`}>
+                  <g transform={`rotate(${edge.imageRotationDeg})`}>
+                    <image
+                      href={isBack ? symbol.leafImageUrl : symbol.imageUrl}
+                      x={-IMAGE_SIZE / 2}
+                      y={IMAGE_CENTER_DIST - IMAGE_SIZE / 2}
+                      width={IMAGE_SIZE}
+                      height={IMAGE_SIZE}
+                      preserveAspectRatio="xMidYMax meet"
+                    />
+                    {/* Left edge: Common name (top to dashed line, bottom to drawing; wraps into corner) */}
+                    <text
+                      transform={`translate(${LEFT_LABEL_X.toFixed(2)}, ${LEFT_LABEL_Y.toFixed(2)}) rotate(-60)`}
+                      fontSize={WEDGE_LABEL_FONT_SIZE}
+                      fontWeight={400}
+                      fontStyle="normal"
+                      fontFamily={WEDGE_LABEL_FONT_FAMILY}
+                      fill={labelColor}
+                      textAnchor="start"
+                      dominantBaseline="alphabetic"
+                    >
+                      {commonLines.map((line, lineIdx) => (
+                        <tspan
+                          key={lineIdx}
+                          x={(lineIdx * WEDGE_LABEL_LINE2_INSET).toFixed(2)}
+                          y={(lineIdx * WEDGE_LABEL_LINE_HEIGHT).toFixed(2)}
+                        >
+                          {line}
+                        </tspan>
+                      ))}
+                    </text>
+                    {/* Right edge: Latin scientific name (exact same size/weight/font, italic) */}
+                    <text
+                      transform={`translate(${RIGHT_LABEL_X.toFixed(2)}, ${RIGHT_LABEL_Y.toFixed(2)}) rotate(60)`}
+                      fontSize={WEDGE_LABEL_FONT_SIZE}
+                      fontWeight={400}
+                      fontStyle="italic"
+                      fontFamily={WEDGE_LABEL_FONT_FAMILY}
+                      fill={labelColor}
+                      textAnchor="end"
+                      dominantBaseline="alphabetic"
+                    >
+                      {latinLines.map((line, lineIdx) => (
+                        <tspan
+                          key={lineIdx}
+                          x={(-lineIdx * WEDGE_LABEL_LINE2_INSET).toFixed(2)}
+                          y={(lineIdx * WEDGE_LABEL_LINE_HEIGHT).toFixed(2)}
+                        >
+                          {line}
+                        </tspan>
+                      ))}
+                    </text>
+                  </g>
                 </g>
-              </g>
-            );
-          })}
-        </g>
+              );
+            })}
+          </g>
 
-        {/* Central dashed hexagon hub */}
-        <polygon
-          points={CENTER_POINTS_STR}
-          fill={bgFill}
-          stroke={isBack ? theme.cardBackInnerStrokeColor : dividerStroke}
-          strokeWidth={0.95}
-          strokeDasharray="2.5 2.5"
-          strokeLinejoin="round"
-        />
-        {isBack && (
-          <circle cx="0" cy="0" r="2.2" fill={theme.cardBackInnerStrokeColor} fillOpacity={0.7} />
-        )}
+          {/* Central dashed hexagon hub */}
+          <polygon
+            points={CENTER_POINTS_STR}
+            fill={bgFill}
+            stroke={isBack ? theme.cardBackInnerStrokeColor : dividerStroke}
+            strokeWidth={0.95}
+            strokeDasharray="2.5 2.5"
+            strokeLinejoin="round"
+          />
+          {isBack && (
+            <circle cx="0" cy="0" r="2.2" fill={theme.cardBackInnerStrokeColor} fillOpacity={0.7} />
+          )}
+        </g>
       </g>
     </g>
   );

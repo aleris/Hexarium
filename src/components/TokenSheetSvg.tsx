@@ -1,7 +1,9 @@
 import { useMemo } from 'react';
 import { getFlatTopHexVertices } from '../lib/deckMath';
 import {
+  TOKEN_BACK_BLEED_MM,
   buildTokenSheetLayout,
+  computeHexBleedRadius,
   mapFrontPointToBack,
   type BackFlipMode,
   type PaperSpec,
@@ -14,6 +16,7 @@ interface TokenSheetSvgProps {
   showCutMarks: boolean;
   side?: 'front' | 'back';
   backFlipMode?: BackFlipMode;
+  forgivingBackBleed?: boolean;
 }
 
 function renderTokenEmblem(emblem: TokenEmblem, cx: number, cy: number, r: number, color: string) {
@@ -94,10 +97,12 @@ export function TokenSheetSvg({
   showCutMarks,
   side = 'front',
   backFlipMode = 'long-edge',
+  forgivingBackBleed = false,
 }: TokenSheetSvgProps) {
   const layout = useMemo(() => buildTokenSheetLayout(paper, marginMm), [paper, marginMm]);
   const isBack = side === 'back';
   const isShortEdgeBack = isBack && backFlipMode === 'short-edge';
+  const useBleed = isBack && forgivingBackBleed;
 
   return (
     <svg
@@ -127,18 +132,6 @@ export function TokenSheetSvg({
             : 'Hexarium · Game Tokens Backs (88 Hex Tokens)'
           : 'Hexarium · Game Tokens Sheet (88 Hex Tokens)'}
       </text>
-
-      {/* Margin boundary guide */}
-      <rect
-        x={marginMm}
-        y={marginMm}
-        width={paper.widthMm - 2 * marginMm}
-        height={paper.heightMm - 2 * marginMm}
-        fill="none"
-        stroke="#E7E5E4"
-        strokeWidth="0.25"
-        strokeDasharray="1.5 1.5"
-      />
 
       {/* Section headings (shown on front sheet only so backs stay clean near cut seams) */}
       {!isBack &&
@@ -175,7 +168,10 @@ export function TokenSheetSvg({
           ? mapFrontPointToBack(t.cx, t.cy, paper, backFlipMode)
           : { cx: t.cx, cy: t.cy, rotate180: false };
         const { cx, cy, rotate180 } = mapped;
-        const outer = getFlatTopHexVertices(t.radius, cx, cy);
+        const fillRadius = useBleed
+          ? computeHexBleedRadius(t.radius, TOKEN_BACK_BLEED_MM)
+          : t.radius;
+        const outer = getFlatTopHexVertices(fillRadius, cx, cy);
         const inner = getFlatTopHexVertices(t.radius * 0.84, cx, cy);
         const outerStr = outer.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
         const innerStr = inner.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
@@ -185,18 +181,20 @@ export function TokenSheetSvg({
             <polygon
               points={outerStr}
               fill={t.fillColor}
-              stroke="#2A312D"
-              strokeWidth="0.26"
+              stroke={useBleed ? 'none' : '#2A312D'}
+              strokeWidth={useBleed ? 0 : 0.26}
               strokeLinejoin="round"
             />
-            <polygon
-              points={innerStr}
-              fill="none"
-              stroke={t.innerBorderColor}
-              strokeWidth="0.3"
-              strokeDasharray={t.category === 'score' ? '1.1 0.9' : undefined}
-              strokeLinejoin="round"
-            />
+            {!useBleed && (
+              <polygon
+                points={innerStr}
+                fill="none"
+                stroke={t.innerBorderColor}
+                strokeWidth="0.3"
+                strokeDasharray={t.category === 'score' ? '1.1 0.9' : undefined}
+                strokeLinejoin="round"
+              />
+            )}
 
             <g transform={rotate180 ? `rotate(180 ${cx.toFixed(2)} ${cy.toFixed(2)})` : undefined}>
               {t.emblem !== 'none' && renderTokenEmblem(t.emblem, cx, cy, t.radius, t.textColor)}
@@ -238,6 +236,7 @@ export function TokenSheetSvg({
             </g>
 
             {showCutMarks &&
+              !useBleed &&
               outer.map((v, vi) => {
                 const dx = v.x - cx;
                 const dy = v.y - cy;

@@ -16,6 +16,8 @@ interface DeckStudioViewProps {
   deck: HexCard[];
   theme: CardTheme;
   symbolFilter: number | 'all';
+  forgivingBackBleed?: boolean;
+  showWedgeDividers?: boolean;
   onChangeSymbolFilter: (symbolId: number | 'all') => void;
   onNavigateToPrint: () => void;
 }
@@ -26,6 +28,8 @@ export function DeckStudioView({
   deck,
   theme,
   symbolFilter,
+  forgivingBackBleed = true,
+  showWedgeDividers = true,
   onChangeSymbolFilter,
   onNavigateToPrint,
 }: DeckStudioViewProps) {
@@ -187,7 +191,7 @@ export function DeckStudioView({
           </div>
 
           {/* Two linked flat-top hexagons snapped cleanly edge-to-edge */}
-          <div className="my-4 flex items-center justify-center rounded-lg bg-[#F4F1EA] px-4 py-6">
+          <div className="my-4 flex items-center justify-center rounded-lg bg-[#EAE6DC] px-4 py-6">
             <svg
               viewBox="-115 -100 380 286"
               className="w-full max-w-[490px] h-auto"
@@ -204,6 +208,9 @@ export function DeckStudioView({
                   face={faceA}
                   rotationSteps={rotStepsA}
                   highlightedEdges={primaryMatch ? [primaryMatch.edgeA] : []}
+                  showWedgeDividers={showWedgeDividers}
+                  showCutBorder={faceA === 'back' ? !forgivingBackBleed : true}
+                  borderlessBleed={faceA === 'back' && forgivingBackBleed}
                 />
               </g>
 
@@ -215,6 +222,9 @@ export function DeckStudioView({
                   face={faceB}
                   rotationSteps={rotStepsB}
                   highlightedEdges={primaryMatch ? [primaryMatch.edgeB] : []}
+                  showWedgeDividers={showWedgeDividers}
+                  showCutBorder={faceB === 'back' ? !forgivingBackBleed : true}
+                  borderlessBleed={faceB === 'back' && forgivingBackBleed}
                 />
               </g>
             </svg>
@@ -246,7 +256,7 @@ export function DeckStudioView({
                     aria-label="Flip Card A between Bloom and Foliage"
                     className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium transition-colors ${
                       faceA === 'back'
-                        ? 'border-[#B8AA93] bg-[#EDE5D4] text-stone-900'
+                        ? 'border-[#C6B9A3] bg-[#F5F0E6] text-stone-900'
                         : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
                     }`}
                   >
@@ -277,7 +287,7 @@ export function DeckStudioView({
                     aria-label="Flip Card B between Bloom and Foliage"
                     className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium transition-colors ${
                       faceB === 'back'
-                        ? 'border-[#B8AA93] bg-[#EDE5D4] text-stone-900'
+                        ? 'border-[#C6B9A3] bg-[#F5F0E6] text-stone-900'
                         : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
                     }`}
                   >
@@ -448,6 +458,9 @@ export function DeckStudioView({
                   card={card}
                   theme={theme}
                   face={galleryFace}
+                  showWedgeDividers={showWedgeDividers}
+                  showCutBorder={galleryFace === 'back' ? !forgivingBackBleed : true}
+                  borderlessBleed={galleryFace === 'back' && forgivingBackBleed}
                   highlightedEdges={
                     symbolFilter !== 'all' ? [edgesForHighlight.indexOf(symbolFilter)] : []
                   }
@@ -475,6 +488,8 @@ export function DeckStudioView({
           twinCard={inspectedTwin}
           theme={theme}
           initialFace={galleryFace}
+          forgivingBackBleed={forgivingBackBleed}
+          showWedgeDividers={showWedgeDividers}
           onClose={() => setInspectedCard(null)}
           onSelectCard={(next) => setInspectedCard(next)}
           onCompareInMatcher={(a, b) => {

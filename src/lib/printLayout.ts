@@ -5,6 +5,10 @@ import { RULEBOOK_PAGE_COUNT } from './rulesData';
 export type PaperSizeId = 'a4' | 'letter';
 export type PrintLayoutMode = 'spaced' | 'honeycomb';
 export const CARD_SIZE_OPTIONS_MM = [60, 70, 85] as const;
+/** Extra perpendicular bleed (in mm) added around every flat edge on forgiving card backs. */
+export const CARD_BACK_BLEED_MM = 4.0;
+/** Extra perpendicular bleed (in mm) added around every flat edge on forgiving token backs (keeps gap between different token colors). */
+export const TOKEN_BACK_BLEED_MM = 1.1;
 /**
  * How back sheets register to printed front sheets:
  * - 'short-edge': Non-duplex printers where reloading a printed sheet in the exact same position
@@ -44,6 +48,8 @@ export interface PrintConfig {
   interleaveBacksForDuplex: boolean;
   /** Controls whether back sheets are pre-flipped 180° along the short edge (same-position reload) or mirrored left-to-right along the long edge. */
   backFlipMode: BackFlipMode;
+  /** Extends back-side fills past the cut edge (+4 mm parchment on cards, +1.1 mm on tokens), gently insets borderless back artwork, and removes outer back borders/ticks so up to 4 mm printer shift or tray skew stays invisible when cutting from the front. */
+  forgivingBackBleed: boolean;
   includeTokensSheet: boolean;
   includeTokenBacks: boolean;
   includeRulesPage: boolean;
@@ -52,7 +58,7 @@ export interface PrintConfig {
 export const DEFAULT_PRINT_CONFIG: PrintConfig = {
   paperSize: 'a4',
   cardDiameterMm: 70,
-  layoutMode: 'spaced',
+  layoutMode: 'honeycomb',
   deckVariant: 'extended-57',
   plantLanguage: 'en',
   showWedgeDividers: true,
@@ -62,6 +68,7 @@ export const DEFAULT_PRINT_CONFIG: PrintConfig = {
   includeCardBacks: true,
   interleaveBacksForDuplex: false,
   backFlipMode: 'short-edge',
+  forgivingBackBleed: true,
   includeTokensSheet: true,
   includeTokenBacks: true,
   includeRulesPage: true,
@@ -106,6 +113,14 @@ export function mapFrontPointToBack(
     cy,
     rotate180: false,
   };
+}
+
+/**
+ * Computes the circumradius of a flat-top hexagon whose 6 flat edges are expanded outward
+ * perpendicularly by `bleedMm` (apothem increases from (sqrt(3)/2)*R to (sqrt(3)/2)*R + bleedMm).
+ */
+export function computeHexBleedRadius(radiusMm: number, bleedMm: number): number {
+  return radiusMm + (2 * bleedMm) / Math.sqrt(3);
 }
 
 export type TokenEmblem = 'clover' | 'sun' | 'diamond' | 'acorn' | 'none';
@@ -273,6 +288,76 @@ export function computeSheetSlotPositions(
     cy: s.cy + offsetY,
     radius: r,
   }));
+}
+
+export interface SharedHexSeamMm {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+/**
+ * Finds all unique shared seam segments where two flat-top hexagons touch edge-to-edge
+ * (center-to-center distance ≈ sqrt(3) * R). Used to render subtle center cut guides down
+ * the exact middle of doubled borders in Honeycomb Tight mode.
+ */
+export function computeSharedHexSeams(slots: readonly HexPlacementMm[]): SharedHexSeamMm[] {
+  const seams: SharedHexSeamMm[] = [];
+  const sqrt3 = Math.sqrt(3);
+
+  for (let i = 0; i < slots.length; i++) {
+    const a = slots[i];
+    for (let j = i + 1; j < slots.length; j++) {
+      const b = slots[j];
+      const dx = b.cx - a.cx;
+      const dy = b.cy - a.cy;
+      const dist = Math.hypot(dx, dy);
+      const expectedDist = sqrt3 * a.radius;
+      if (Math.abs(dist - expectedDist) <= 0.35 && dist > 0.01) {
+        const mx = (a.cx + b.cx) / 2;
+        const my = (a.cy + b.cy) / 2;
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const halfEdge = a.radius / 2;
+        seams.push({
+          x1: mx - ny * halfEdge,
+          y1: my + nx * halfEdge,
+          x2: mx + ny * halfEdge,
+          y2: my - nx * halfEdge,
+        });
+      }
+    }
+  }
+  return seams;
+}
+
+/**
+ * Returns true if an outward cut-tick ray starting at vertex `v` along unit vector `(ux, uy)`
+ * extends cleanly into empty paper rather than into or along an adjacent card's interior/seam.
+ */
+export function isOuterVertexRayClear(
+  v: { x: number; y: number },
+  ux: number,
+  uy: number,
+  slots: readonly HexPlacementMm[],
+  ownIndex: number,
+): boolean {
+  const px = v.x + ux * 1.4;
+  const py = v.y + uy * 1.4;
+  const sqrt3 = Math.sqrt(3);
+
+  for (let j = 0; j < slots.length; j++) {
+    if (j === ownIndex) continue;
+    const s = slots[j];
+    const rPad = s.radius + 0.4;
+    const dx = Math.abs(px - s.cx);
+    const dy = Math.abs(py - s.cy);
+    if (dy <= (sqrt3 / 2) * rPad && sqrt3 * dx + dy <= sqrt3 * rPad) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -679,9 +764,12 @@ export function buildPrintingInstructions(
     {
       lead: 'Cutting Geometry:',
       body:
-        config.layoutMode === 'spaced'
+        (config.layoutMode === 'spaced'
           ? 'Cards are laid out with 3 mm spaced gutters—ideal for crisp scissor cutting. Follow the outer dark hexagonal borders and corner cut ticks.'
-          : 'Cards are arranged in a tight honeycomb tessellation with shared seams—use a metal straight-edge ruler and craft knife along the corner alignment ticks.',
+          : 'Cards are arranged in a tight honeycomb tessellation with doubled borders along every touching seam—cut straight down the center hairline of each shared seam so every card edge keeps a full uniform border.') +
+        (config.forgivingBackBleed && (config.includeCardBacks || config.includeTokenBacks)
+          ? ' Always cut from the front side: backs use Forgiving Back Bleed (+4 mm continuous parchment on cards with slightly inset borderless artwork, +1.1 mm color bleed on tokens, no outer back frames) so up to 4 mm of home-printer shift or tray skew stays completely invisible.'
+          : ''),
     },
     {
       lead: 'Game Tokens & Tie-Breaker:',

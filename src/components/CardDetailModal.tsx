@@ -9,6 +9,8 @@ interface CardDetailModalProps {
   twinCard: HexCard | null;
   theme: CardTheme;
   initialFace?: HexCardFace;
+  forgivingBackBleed?: boolean;
+  showWedgeDividers?: boolean;
   onClose: () => void;
   onSelectCard: (card: HexCard) => void;
   onCompareInMatcher: (cardA: HexCard, cardB: HexCard) => void;
@@ -19,6 +21,8 @@ export function CardDetailModal({
   twinCard,
   theme,
   initialFace = 'front',
+  forgivingBackBleed = true,
+  showWedgeDividers = true,
   onClose,
   onSelectCard,
   onCompareInMatcher,
@@ -83,14 +87,22 @@ export function CardDetailModal({
                 type="button"
                 onClick={() => setFace('back')}
                 className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
-                  face === 'back' ? 'bg-[#EDE5D4] text-stone-900 shadow-xs' : 'text-stone-600'
+                  face === 'back' ? 'bg-[#F5F0E6] text-stone-900 shadow-xs' : 'text-stone-600'
                 }`}
               >
                 Foliage Back
               </button>
             </div>
 
-            <HexCardSvg card={card} theme={theme} face={face} className="w-full max-w-[540px] h-auto" />
+            <HexCardSvg
+              card={card}
+              theme={theme}
+              face={face}
+              showWedgeDividers={showWedgeDividers}
+              showCutBorder={face === 'back' ? !forgivingBackBleed : true}
+              borderlessBleed={face === 'back' && forgivingBackBleed}
+              className="w-full max-w-[540px] h-auto"
+            />
 
             <button
               type="button"
@@ -132,7 +144,7 @@ export function CardDetailModal({
                             alt={`${sym.name} leaf`}
                             referrerPolicy="no-referrer"
                             className={`h-7 w-7 object-contain rounded p-0.5 ${
-                              face === 'back' ? 'bg-[#EDE5D4] ring-1 ring-[#7A6E5B]/50' : 'bg-[#EDE5D4]/50 opacity-75'
+                              face === 'back' ? 'bg-[#F5F0E6] ring-1 ring-[#7A6E5B]/50' : 'bg-[#F5F0E6]/60 opacity-75'
                             }`}
                           />
                         </div>

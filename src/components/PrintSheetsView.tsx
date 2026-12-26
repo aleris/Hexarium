@@ -2,9 +2,13 @@ import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, Check } from 'lucide-react';
 import { getFlatTopHexVertices, type HexCard } from '../lib/deckMath';
 import {
+  CARD_BACK_BLEED_MM,
   CARD_SIZE_OPTIONS_MM,
   PAPER_SPECS,
   buildSheetPlan,
+  computeHexBleedRadius,
+  computeSharedHexSeams,
+  isOuterVertexRayClear,
   mapFrontPointToBack,
   type BackFlipMode,
   type PaperSizeId,
@@ -203,6 +207,35 @@ export function PrintSheetsView({
                   ? `Default for non-duplex printers: place printed sheets back in the exact same position—all ${plan.cardPages} card back sheets and token backs are pre-flipped 180° for underside printing.`
                   : `Groups all ${plan.cardPages} Bloom front sheets followed by ${plan.cardPages} upright long-edge mirrored Foliage backs for manual reloading.`}
             </p>
+            <label
+              className={`mt-2.5 flex items-start justify-between gap-3 rounded-lg border px-3 py-2.5 text-xs transition-colors ${
+                !config.includeCardBacks && !config.includeTokenBacks
+                  ? 'border-stone-200 bg-stone-50 text-stone-400 cursor-not-allowed'
+                  : config.forgivingBackBleed
+                    ? 'border-emerald-900/20 bg-emerald-950/[0.03] text-stone-800 cursor-pointer'
+                    : 'border-stone-200 bg-white text-stone-700 cursor-pointer'
+              }`}
+            >
+              <span className="space-y-0.5">
+                <span className="block font-medium">Forgiving back bleed (+4 mm, borderless)</span>
+                <span className="block text-[11px] leading-snug text-stone-500">
+                  Extends continuous parchment 4 mm past cut lines, gently insets borderless back
+                  artwork &amp; hides back frames so up to 4 mm printer shift or tray skew stays
+                  invisible when cutting from the front.
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={
+                  !config.includeCardBacks && !config.includeTokenBacks
+                    ? false
+                    : config.forgivingBackBleed
+                }
+                disabled={!config.includeCardBacks && !config.includeTokenBacks}
+                onChange={(e) => update('forgivingBackBleed', e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border-stone-300 accent-[#173B2B] disabled:opacity-40"
+              />
+            </label>
           </div>
 
           {/* Paper Format */}
@@ -298,8 +331,8 @@ export function PrintSheetsView({
             <div className="grid grid-cols-2 gap-1 p-1 bg-stone-100 rounded-lg">
               {(
                 [
-                  { id: 'spaced', label: 'Spaced Gutters' },
                   { id: 'honeycomb', label: 'Honeycomb Tight' },
+                  { id: 'spaced', label: 'Spaced Gutters' },
                 ] as Array<{ id: PrintLayoutMode; label: string }>
               ).map((mode) => (
                 <button
@@ -322,7 +355,7 @@ export function PrintSheetsView({
             <p className="text-xs text-stone-500">
               {config.layoutMode === 'spaced'
                 ? '3 mm safety margin around each card for effortless scissor cutting.'
-                : 'Interlocking shared seams maximize sheet yield for straight-edge craft knives.'}
+                : 'Default layout: interlocking hexagons with doubled borders along touching seams—cut down the center hairline so every side keeps a full border.'}
             </p>
           </div>
 
@@ -639,6 +672,7 @@ export function PrintSheetsView({
                   showCutMarks={config.showCutMarks}
                   side="back"
                   backFlipMode={config.backFlipMode}
+                  forgivingBackBleed={config.forgivingBackBleed}
                 />
               ) : currentPage?.kind === 'card-back' || currentPage?.kind === 'card-front' ? (
                 <svg
@@ -667,66 +701,115 @@ export function PrintSheetsView({
                       : `Hexarium · Card Sheet ${currentPage.sheetIndex + 1} of ${plan.cardPages} · ${config.cardDiameterMm} mm`}
                   </text>
 
-                  {/* Margin boundary guide */}
-                  <rect
-                    x={plan.marginMm}
-                    y={plan.marginMm}
-                    width={plan.paper.widthMm - 2 * plan.marginMm}
-                    height={plan.paper.heightMm - 2 * plan.marginMm}
-                    fill="none"
-                    stroke="#E7E5E4"
-                    strokeWidth="0.25"
-                    strokeDasharray="1.5 1.5"
-                  />
-
-                  {pageCards.map((card, idx) => {
-                    const slot = plan.slotsPerPage[idx];
-                    if (!slot) return null;
+                  {(() => {
                     const isBack = currentPage.kind === 'card-back';
-                    const mapped = isBack
-                      ? mapFrontPointToBack(slot.cx, slot.cy, plan.paper, config.backFlipMode)
-                      : { cx: slot.cx, cy: slot.cy, rotate180: false };
-                    const { cx, cy, rotate180 } = mapped;
-                    const scale = slot.radius / 100;
-                    const verts = getFlatTopHexVertices(slot.radius, cx, cy);
-                    return (
-                      <g key={`${isBack ? 'back' : 'front'}-${card.cardNumber}`}>
-                        <g
-                          transform={`translate(${cx.toFixed(2)}, ${cy.toFixed(2)}) scale(${scale.toFixed(4)})`}
-                        >
-                          <HexCardGroup
-                            card={card}
-                            theme={theme}
-                            face={isBack ? 'back' : 'front'}
-                            rotationSteps={rotate180 ? 3 : 0}
-                            showWedgeDividers={config.showWedgeDividers}
-                            showCutBorder={true}
-                          />
-                        </g>
+                    const useBackBleed = isBack && config.forgivingBackBleed;
+                    const activeEntries = pageCards
+                      .map((card, idx) => {
+                        const slot = plan.slotsPerPage[idx];
+                        if (!slot) return null;
+                        const mapped = isBack
+                          ? mapFrontPointToBack(slot.cx, slot.cy, plan.paper, config.backFlipMode)
+                          : { cx: slot.cx, cy: slot.cy, rotate180: false };
+                        return {
+                          card,
+                          cx: mapped.cx,
+                          cy: mapped.cy,
+                          radius: slot.radius,
+                          rotate180: mapped.rotate180,
+                        };
+                      })
+                      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+                    const activeSlots = activeEntries.map((e) => ({
+                      cx: e.cx,
+                      cy: e.cy,
+                      radius: e.radius,
+                    }));
+                    const sharedSeams = useBackBleed ? [] : computeSharedHexSeams(activeSlots);
 
-                        {/* Corner cut ticks */}
-                        {config.showCutMarks &&
-                          verts.map((v, vi) => {
-                            const dx = v.x - cx;
-                            const dy = v.y - cy;
-                            const len = Math.hypot(dx, dy) || 1;
-                            const ux = dx / len;
-                            const uy = dy / len;
+                    return (
+                      <>
+                        {/* Continuous +3 mm parchment bleed behind all back cards when Forgiving Back Bleed is active */}
+                        {useBackBleed &&
+                          activeEntries.map((entry) => {
+                            const bleedR = computeHexBleedRadius(entry.radius, CARD_BACK_BLEED_MM);
+                            const bleedPts = getFlatTopHexVertices(bleedR, entry.cx, entry.cy)
+                              .map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`)
+                              .join(' ');
                             return (
-                              <line
-                                key={vi}
-                                x1={v.x + ux * 0.6}
-                                y1={v.y + uy * 0.6}
-                                x2={v.x + ux * 2.2}
-                                y2={v.y + uy * 2.2}
-                                stroke="#A8A29E"
-                                strokeWidth="0.2"
+                              <polygon
+                                key={`bleed-${entry.card.cardNumber}`}
+                                points={bleedPts}
+                                fill={theme.cardBackBackground}
+                                stroke="none"
                               />
                             );
                           })}
-                      </g>
+
+                        {activeEntries.map((entry, idx) => {
+                          const { card, cx, cy, radius, rotate180 } = entry;
+                          const scale = radius / 100;
+                          const verts = getFlatTopHexVertices(radius, cx, cy);
+                          return (
+                            <g key={`${isBack ? 'back' : 'front'}-${card.cardNumber}`}>
+                              <g
+                                transform={`translate(${cx.toFixed(2)}, ${cy.toFixed(2)}) scale(${scale.toFixed(4)})`}
+                              >
+                                <HexCardGroup
+                                  card={card}
+                                  theme={theme}
+                                  face={isBack ? 'back' : 'front'}
+                                  rotationSteps={rotate180 ? 3 : 0}
+                                  showWedgeDividers={config.showWedgeDividers}
+                                  showCutBorder={!useBackBleed}
+                                  borderlessBleed={useBackBleed}
+                                />
+                              </g>
+
+                              {/* Outer-perimeter corner cut ticks (omitted on forgiving bleed backs so you cut cleanly from the front) */}
+                              {config.showCutMarks &&
+                                !useBackBleed &&
+                                verts.map((v, vi) => {
+                                  const dx = v.x - cx;
+                                  const dy = v.y - cy;
+                                  const len = Math.hypot(dx, dy) || 1;
+                                  const ux = dx / len;
+                                  const uy = dy / len;
+                                  if (!isOuterVertexRayClear(v, ux, uy, activeSlots, idx)) {
+                                    return null;
+                                  }
+                                  return (
+                                    <line
+                                      key={vi}
+                                      x1={v.x + ux * 0.6}
+                                      y1={v.y + uy * 0.6}
+                                      x2={v.x + ux * 2.2}
+                                      y2={v.y + uy * 2.2}
+                                      stroke="#A8A29E"
+                                      strokeWidth="0.2"
+                                    />
+                                  );
+                                })}
+                            </g>
+                          );
+                        })}
+
+                        {/* Subtle center cut hairline down the exact middle of doubled touching borders */}
+                        {sharedSeams.map((seam, si) => (
+                          <line
+                            key={`seam-${si}`}
+                            x1={seam.x1.toFixed(2)}
+                            y1={seam.y1.toFixed(2)}
+                            x2={seam.x2.toFixed(2)}
+                            y2={seam.y2.toFixed(2)}
+                            stroke={isBack ? '#E3DAC8' : '#D6D1C7'}
+                            strokeWidth="0.12"
+                            strokeDasharray="1.4 1.0"
+                          />
+                        ))}
+                      </>
                     );
-                  })}
+                  })()}
                 </svg>
               ) : null}
             </div>

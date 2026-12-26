@@ -217,6 +217,8 @@ export default function App() {
             deck={deck}
             theme={theme}
             symbolFilter={studioSymbolFilter}
+            forgivingBackBleed={printConfig.forgivingBackBleed}
+            showWedgeDividers={printConfig.showWedgeDividers}
             onChangeSymbolFilter={setStudioSymbolFilter}
             onNavigateToPrint={() => setActiveTab('print')}
           />
